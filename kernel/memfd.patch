@@ -1,0 +1,28 @@
+--- ../shmem.c.original	2026-12-18 17:39:26.895621423 +0800
++++ mm/shmem.c	2026-12-18 17:39:26.908933945 +0800
+@@ -5240,7 +5240,25 @@
+ 	.error_remove_folio = shmem_error_remove_folio,
+ };
+ 
++/* Android 16 libcutils probes ASHMEM_GET_SIZE on a memfd. Only
++ * implement that read-only request for anonymous memfds. */
++static long maord_memfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct dentry *d = file->f_path.dentry;
++	bool match;
++
++	if (cmd != _IO(0x77, 4) || file_inode(file)->i_nlink)
++		return -ENOTTY;
++	spin_lock(&d->d_lock);
++	match = d->d_name.len >= 6 && !memcmp(d->d_name.name, "memfd:", 6);
++	spin_unlock(&d->d_lock);
++	if (!match)
++		return -ENOTTY;
++	return i_size_read(file_inode(file));
++}
++
+ static const struct file_operations shmem_file_operations = {
++	.unlocked_ioctl = maord_memfd_ioctl,
+ 	.mmap		= shmem_mmap,
+ 	.open		= shmem_file_open,
+ 	.get_unmapped_area = shmem_get_unmapped_area,
