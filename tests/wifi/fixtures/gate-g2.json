@@ -1,0 +1,58 @@
+{
+  "inventory": {
+    "kernel": {
+      "release": "sample-kernel",
+      "CONFIG_CFG80211": "y",
+      "CONFIG_MAC80211": "y",
+      "CONFIG_VIRT_WIFI": "y",
+      "CONFIG_MAC80211_HWSIM": "m"
+    },
+    "image": {
+      "wifi_apex": true,
+      "tethering_apex": true,
+      "wificond": true,
+      "wifi_feature": true,
+      "wifi_hal": true,
+      "wpa_supplicant": true,
+      "hostapd": false
+    },
+    "services": {
+      "wifi": true,
+      "wificond": true,
+      "wifi_hal": true,
+      "supplicant_hal": true,
+      "hostapd_hal": false
+    },
+    "interfaces": {
+      "eth0": true,
+      "wlan0": true,
+      "nl80211": true
+    },
+    "vintf": {
+      "wifi_hal": true,
+      "supplicant_hal": true,
+      "hostapd_hal": false
+    },
+    "init_rc": {
+      "wifi_hal": true,
+      "wpa_supplicant": true,
+      "hostapd": false
+    }
+  },
+  "checks": {
+    "module_abi": true,
+    "two_phys": true,
+    "same_netgroup": true,
+    "netns_isolated": true,
+    "ap_scan": true,
+    "adb_reachable": true,
+    "rollback_ready": true,
+    "supplicant_abi": true,
+    "vintf_compatible": true,
+    "init_selinux": true,
+    "sta_hal_ready": true,
+    "native_framework": true,
+    "android_scan": true,
+    "associated": true
+  }
+}

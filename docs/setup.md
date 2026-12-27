@@ -18,15 +18,18 @@ sudo docker info
 
 安装 JDK 17 或兼容版本、Android SDK 命令行工具以及可选的 [scrcpy](https://github.com/Genymobile/scrcpy)。将 java、javac、adb、scrcpy 加入 PATH，设置 ANDROID_HOME 指向 SDK 根目录。用 [sdkmanager](https://developer.android.com/tools/sdkmanager) 安装依赖，按提示自行审阅许可。
 
+推荐把私有配置保存在仓库外的静态数据文件 `$env:LOCALAPPDATA\nmdphone\config.psd1`（仅写需要覆盖的字段），避免把本机路径放进仓库目录。
+
 ```powershell
 sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-Copy-Item .\config.example.ps1 .\config.local.ps1 -NoClobber
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\nmdphone" | Out-Null
+Copy-Item .\config.example.ps1 "$env:LOCALAPPDATA\nmdphone\config.psd1" -NoClobber
 .\MaoNodes-Build.ps1
 ```
 
-只编译到 `build/classes.dex`，同时包含 MaoNodes 和 MaoNetCheck。Start 会部署并核对哈希。安卓就绪后也可单独运行 `.\MaoNodes-Build.ps1 -Deploy`。
+`MaoNodes-Build.ps1` 默认编译到配置项 `BuildDir`（默认 `build/classes.dex`），同时包含 MaoNodes 和 MaoNetCheck。首次部署或更新 DEX 时，先核对 `.\ReDroid.ps1 Preflight`，再显式执行 `.\ReDroid.ps1 Start -Deploy`（或容器运行后执行 `.\MaoNodes-Build.ps1 -Deploy`）；后续哈希一致时直接 `.\ReDroid.ps1 Start` 即可复用。
 
-配置优先级为 `NMD_字段大写` 环境变量、`config.local.ps1`、示例默认值。示例 `$env:NMD_PORT='16558'`。Jdk、Sdk 默认使用 JAVA_HOME 和 ANDROID_HOME 或 ANDROID_SDK_ROOT。AndroidJar、D8Jar 可指定实际 jar 路径。Adb、Scrcpy 可直接指定可执行文件路径，路径含空格也可。配置是本地可执行脚本，只使用可信文件。
+配置优先级为 `NMD_字段大写` 环境变量、`$env:NMD_CONFIG` 指定的 `.psd1` 文件、`$env:LOCALAPPDATA\nmdphone\config.psd1`、旧版 `config.local.ps1`、以及 [config.example.ps1](../config.example.ps1) 默认值。示例 `$env:NMD_PORT='16558'`、`$env:NMD_NATIVEWIFI='true'`。`Jdk`、`Sdk` 默认读取 `JAVA_HOME`、`ANDROID_HOME` 或 `ANDROID_SDK_ROOT`；`AndroidJar`、`D8Jar`、`Adb`、`Scrcpy`、`BuildDir` 均可指定绝对路径，路径含空格也可。启用可选原生 Wi-Fi 见 [可选的原生 Wi-Fi](wifi.md)。
 
 ## 3. 创建一台新设备
 
@@ -45,7 +48,8 @@ sudo docker run -d --name nmdphone --privileged \
 回到 Windows 仓库目录执行：
 
 ```powershell
-.\ReDroid.ps1 Start
+.\ReDroid.ps1 Preflight
+.\ReDroid.ps1 Start -Deploy
 .\ReDroid.ps1 Status
 . .\Config.ps1
 & $adb -s $serial shell getprop ro.boot.maord
@@ -54,6 +58,6 @@ sudo docker run -d --name nmdphone --privileged \
 
 状态应为 running 和 1，设备标记应等于配置的 Container。Start 只启用已存在的容器。按需从可信来源获取兼容 APK，用 `& $adb -s $serial install .\app.apk` 安装。仅有 ARM 原生库的应用可能无法在 x86_64 镜像上运行。先验证一款兼容应用，再尝试其他应用。
 
-## 4. 验收与关机
+## 4. 验收、关机与发布检查
 
-参照 [README](../README.md) 运行一次打开、读页、清场。重启后检查应用数据是否仍在。Stop 不删除数据，也不会全局关闭 WSL。若标签、挂载、端口或标记不符，先查 docker inspect，勿清空数据或取消校验。
+参照 [README](../README.md) 运行一次打开、读页、清场。重启后检查应用数据是否仍在。Stop 不删除数据，也不会全局关闭 WSL（若启用 `NativeWifi`，Stop 会同步回收宿主机虚拟无线电和转发规则）。若标签、挂载、端口或标记不符，先查 docker inspect，勿清空数据或取消校验。准备向公开仓库提交变更前，请按 [发布前的隐私检查](release.md) 启用本地钩子并核验。

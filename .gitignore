@@ -1,5 +1,12 @@
 # Private machine state
 config.local.ps1
+private-markers.txt
+.ssh/
+.aws/
+.npmrc
+.netrc
+.git-credentials
+.gitconfig
 .env*
 *.pem
 *.key
@@ -67,6 +74,13 @@ bzImage*
 *.jpg
 *.jpeg
 *.webp
+*.bmp
+*.tif
+*.tiff
+*.heic
+*.mov
+*.mp3
+*.bin
 *.gif
 *.mp4
 *.mkv

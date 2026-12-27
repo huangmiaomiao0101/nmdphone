@@ -24,7 +24,8 @@ MaoNodes 支持 list、find、click、fill 和 scroll。accepted 仅表示动作
 
 ## 排错
 
-- ADB 离线时先看 Status 和 Ubuntu 内的 docker logs，再核对端口、设备标记和内核支持。设备离线时不要对其他设备重复输入。
+- ADB 离线时先看 `.\ReDroid.ps1 Preflight`、`.\ReDroid.ps1 Status` 和 Ubuntu 内的 docker logs，再核对端口、设备标记和内核支持。设备离线时不要对其他设备重复输入。
 - 登录页黑屏时运行 CheckDisplay。受保护画面须由用户在受支持的界面处理。客户端重连逻辑按 scrcpy 5.1 的参数识别，其他版本需要手动检查残留窗口。
-- 清场核对受管应用进程和核心服务。核心服务重启时先排查图形服务与 Binder，再切换应用。不要用清数据解决系统服务异常。
+- 清场核对 [Apps.psd1](../Apps.psd1) 中已安装的受管应用进程和核心服务。核心服务重启时先排查图形服务与 Binder，再切换应用。不要用清数据解决系统服务异常。
 - Diagnose 默认只汇总本地日志。加 `-Network` 会对代码列出的外部站点做 DNS、TCP、TLS 连通性测试，不提交表单。
+- 只读健康基线差分与离线 tracefs 解析见 [ReDroidAudit](../ReDroidAudit/README.md)（入口 `ReDroid-Audit.py`）；原生 Wi-Fi 诊断与门禁检查见 [可选的原生 Wi-Fi](wifi.md)（入口 `ReDroid-Wifi.py`）。

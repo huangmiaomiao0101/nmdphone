@@ -1,11 +1,14 @@
-# 可选。复制为 config.local.ps1，仅在本地编辑。Windows 工具可用绝对路径。
+# 默认值。可将以下哈希表另存为 $env:LOCALAPPDATA\nmdphone\config.psd1，只保留需要覆盖的项。
+# NMD_CONFIG 可指定其他 .psd1 文件。仅使用静态值，工具路径推荐使用绝对路径。
 @{
     Container = 'nmdphone'
     Distro = 'Ubuntu'
     Port = 16558
     Data = '/opt/nmdphone/data'
     Image = 'redroid/redroid:16.0.0_64only-latest'
-    # ImageId = 'sha256:...'  # 可选，固定镜像 ID
+    # ImageId = 'sha256:...'  # 可选，固定完整镜像 ID
+    NativeWifi = $false
+    BuildDir = 'build'  # 相对路径以仓库根目录为基准
     # Adb = 'adb.exe'
     # Scrcpy = 'scrcpy.exe'
     # Jdk = 'C:\Tools\jdk-17'

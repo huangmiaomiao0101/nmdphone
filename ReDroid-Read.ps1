@@ -21,6 +21,7 @@ function Format-Label([string]$s){
     }
     $s
 }
+Invoke-NmdLocked {
 $page=Read-Page
 $state='visibleOnly'
 if($App -eq 'heybox' -and $Mode -eq 'Cards' -and !$Offset -and
@@ -99,3 +100,4 @@ $result=[ordered]@{state=$state;matches=$items.Count;items=@($items|Select-Objec
 if($page.limited){$result.limitReason=$page.limitReason}
 if(@($page.nodes|Where-Object {$_.textLength -or $_.descLength}).Count){$result.truncatedFields=$true}
 $result|ConvertTo-Json -Depth 6 -Compress
+}

@@ -1,0 +1,28 @@
+[
+  {
+    "wifi": "Wi-Fi is enabled\ncurState=ConnectedState\nmWifiInfo SSID: <redacted>, Supplicant state: COMPLETED\nrec[0]: origState=DisabledState",
+    "connectivity": "Active default network: 101\nCurrent Networks:\n  NetworkAgentInfo{network{99} ni{CONNECTED} lp{{InterfaceName: rmnet0 LinkAddresses: [198.51.100.8/24] DnsAddresses: [/198.51.100.1] Routes: [0.0.0.0/0 -> 198.51.100.1 rmnet0]}} nc{[ Transports: CELLULAR Capabilities: INTERNET&VALIDATED&TRUSTED ]}}\n  NetworkAgentInfo{network{101} ni{CONNECTED} lp{{InterfaceName: wlan0 LinkAddresses: [ 192.0.2.8/24 ] DnsAddresses: [ /192.0.2.1,/192.0.2.9 ] Routes: [ 192.0.2.0/24 -> 0.0.0.0 wlan0,0.0.0.0/0 -> 192.0.2.1 wlan0 ]}} nc{[ Transports: WIFI Capabilities: INTERNET&VALIDATED&TRUSTED ]}}\nNetwork Requests:\n  NetworkRequest [ Transports: WIFI Capabilities: INTERNET ]",
+    "route": "default via 198.51.100.1 dev rmnet0 table rmnet0\ndefault via 192.0.2.1 dev wlan0 table wlan0 proto dhcp metric 300\n172.20.0.0/16 dev eth0 table local_network proto kernel scope link src 172.20.0.5",
+    "adb_peer": "172.20.0.1",
+    "ts_ns": 1000000000
+  },
+  {
+    "wifi": "Wi-Fi is enabled\ncurState=DisconnectedState\nmWifiInfo Supplicant state: DISCONNECTED",
+    "connectivity": "Active default network: 99\nCurrent Networks:\n  NetworkAgentInfo{network{99} ni{CONNECTED} lp{{InterfaceName: rmnet0 LinkAddresses: [198.51.100.8/24] DnsAddresses: [/198.51.100.1] Routes: [0.0.0.0/0 -> 198.51.100.1 rmnet0]}} nc{[ Transports: CELLULAR Capabilities: INTERNET&VALIDATED&TRUSTED ]}}\nNetwork Requests:\n  NetworkRequest [ Transports: WIFI Capabilities: INTERNET ]",
+    "route": "default via 198.51.100.1 dev rmnet0 table rmnet0\n172.20.0.0/16 dev eth0 table local_network proto kernel scope link src 172.20.0.5",
+    "ts_ns": 2000000000
+  },
+  {
+    "wifi": "Wi-Fi is enabled\ncurState=DisconnectedState\nmWifiInfo Supplicant state: DISCONNECTED",
+    "connectivity": "Active default network: none\nCurrent Networks:\n\nNetwork Requests:\n  NetworkRequest [ Transports: WIFI Capabilities: INTERNET ]",
+    "route": "172.20.0.0/16 dev eth0 table local_network proto kernel scope link src 172.20.0.5",
+    "ts_ns": 3000000000
+  },
+  {
+    "wifi": "Wi-Fi is enabled\ncurState=ConnectedState\nmWifiInfo SSID: <redacted>, Supplicant state: COMPLETED\nrec[0]: origState=DisabledState",
+    "connectivity": "Active default network: 104\nCurrent Networks:\n  NetworkAgentInfo{network{104} ni{CONNECTED} lp{{InterfaceName: wlan0 LinkAddresses: [ 192.0.2.8/24 ] DnsAddresses: [ /192.0.2.1,/192.0.2.9 ] Routes: [ 192.0.2.0/24 -> 0.0.0.0 wlan0,0.0.0.0/0 -> 192.0.2.1 wlan0 ]}} nc{[ Transports: WIFI Capabilities: INTERNET&VALIDATED&TRUSTED ]}}\nNetwork Requests:\n  NetworkRequest [ Transports: WIFI Capabilities: INTERNET ]",
+    "route": "default via 198.51.100.1 dev rmnet0 table rmnet0\ndefault via 192.0.2.1 dev wlan0 table wlan0 proto dhcp metric 300\n172.20.0.0/16 dev eth0 table local_network proto kernel scope link src 172.20.0.5",
+    "adb_peer": "172.20.0.1",
+    "ts_ns": 4000000000
+  }
+]

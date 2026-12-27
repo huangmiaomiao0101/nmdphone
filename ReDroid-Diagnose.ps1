@@ -3,6 +3,7 @@
 param([ValidateRange(1,120)][int]$Minutes=10,[switch]$Network)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Config.ps1"
+Invoke-NmdLocked {
 if((& $adb -s $serial shell getprop ro.boot.maord) -ne $expected){throw 'Wrong device or offline'}
 $probe=@'
 set -e
@@ -100,4 +101,5 @@ if($Network){
             elseif($_ -match '^([a-z.]+) ([A-Za-z]+Exception)'){"$($Matches[1]) $($Matches[2])"}
             else{'Unclassified network probe result'}
         }
+}
 }

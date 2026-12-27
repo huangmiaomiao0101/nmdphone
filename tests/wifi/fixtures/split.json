@@ -1,0 +1,5 @@
+{
+  "wifi": "Wi-Fi is disabled\ncurState=DisabledState",
+  "connectivity": "Active default network: 100\nCurrent Networks:\n  NetworkAgentInfo{network{100} ni{CONNECTED} lp{{InterfaceName: eth0 LinkAddresses: [ 192.0.2.8/24 ] DnsAddresses: [ /192.0.2.1,/192.0.2.9 ] Routes: [ 192.0.2.0/24 -> 0.0.0.0 eth0,0.0.0.0/0 -> 192.0.2.1 eth0 ]}} nc{[ Transports: TRANSPORT_WIFI Capabilities: INTERNET&VALIDATED&TRUSTED ]}}\nNetwork Requests:\n  NetworkRequest [ Transports: WIFI Capabilities: INTERNET ]",
+  "route": "default via 192.0.2.1 dev eth0 table wlan0 proto dhcp metric 300\n172.20.0.0/16 dev eth0 table local_network proto kernel scope link src 172.20.0.5"
+}

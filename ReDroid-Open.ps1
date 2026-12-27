@@ -7,8 +7,8 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Config.ps1"
 $operation={
 $android='dy'
-$device='nmdphone'
-$pkg=@{xhs='com.xingin.xhs';heybox='com.max.xiaoheihe';douyin='com.ss.android.ugc.aweme';jd='com.jingdong.app.mall';taobao='com.taobao.taobao';pdd='com.xunmeng.pinduoduo'}[$App]
+$device=$expected
+$pkg=(Import-PowerShellDataFile -LiteralPath "$PSScriptRoot\Apps.psd1")[$App]
 # Do not reapply system settings when the expected local device is already ready.
 $marker=(& $adb -s $serial shell getprop ro.boot.maord 2>$null)
 if($marker -and $marker -ne $expected){throw 'Wrong Android device'}
@@ -29,6 +29,7 @@ function Get-TargetMainPid {
             $state=$Matches[3]
             $mainId=$Matches[1]
             if($state -cmatch '^[TZ]'){throw "App process $mainId suspended or dead ($state)"}
+            # A lower-case t can be a transient tracing stop. Do not relaunch.
             if($state -cmatch '^t'){return}
             return $mainId
         }
@@ -250,6 +251,11 @@ do {
             if($fault -and $fault.Contains("pid=$processId ")){throw "$App exited on $device. $fault"}
             throw "App process changed. $state"
         }
+        if($state -cmatch '^t'){
+            Start-Sleep -Milliseconds 300
+            $state=((& $adb -s $serial shell "ps -p $processId -o STAT,WCHAN,NAME" | Select-Object -Last 1) -join '').Trim()
+            if(!$state.EndsWith($pkg)){throw 'App process exited during observation'}
+        }
         if($state -cmatch 'ptrace_stop|^[tTZ]'){throw "Process suspended or dead. Check native crash logs. $state"}
         Assert-TargetForeground $processId
         try {$sample=Read-TargetNodes | ConvertFrom-Json}
@@ -289,5 +295,4 @@ do {
 } while($timer.Elapsed.TotalSeconds -lt 38)
 throw "No usable nodes for $App on $device. Check foreground and crash logs. $focus"
 }
-if($PreviousPid){& $operation}
-else {& "$PSScriptRoot\ReDroid-Close.ps1" -Exclusive $operation}
+Invoke-NmdLocked $operation

@@ -3,20 +3,10 @@ param([ValidateSet('xhs','douyin','heybox','pdd','jd','taobao')][string]$Keep,
       [scriptblock]$Exclusive)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Config.ps1"
-# Shared by Open, MaoNodes and standalone cleanup. Synchronous nested calls
-# re-enter on the same thread. Never queue a stale action behind another task.
-$gate=[Threading.Mutex]::new($false,'Local\nmdphone.ReDroid')
-$owned=$false
-try {
-    try {$owned=$gate.WaitOne(0)}
-    catch [Threading.AbandonedMutexException] {$owned=$true}
-    if(!$owned){throw 'nmdphone busy: another operation holds the device lock. Nothing executed.'}
-    if($Exclusive){& $Exclusive;return}
+Invoke-NmdLocked {
+if($Exclusive){& $Exclusive;return}
 
-$apps=@{
-    xhs='com.xingin.xhs'; douyin='com.ss.android.ugc.aweme'; heybox='com.max.xiaoheihe'
-    pdd='com.xunmeng.pinduoduo'; jd='com.jingdong.app.mall'; taobao='com.taobao.taobao'
-}
+$apps=Import-PowerShellDataFile -LiteralPath "$PSScriptRoot\Apps.psd1"
 if((& $adb -s $serial shell getprop ro.boot.maord) -cne $expected){throw 'Wrong device or offline'}
 $targets=@($apps.Keys | Where-Object {$_ -ne $Keep} | ForEach-Object {$apps[$_]})
 $packages=& $adb -s $serial shell 'pm list packages -3 -U --user 0'
@@ -35,9 +25,9 @@ function Get-NmdCoreProcesses {
 }
 $coreBefore=Get-NmdCoreProcesses
 if($installed.Count){
-$commands=$installed | ForEach-Object {"am force-stop --user 0 $_"}
-& $adb -s $serial shell ($commands -join ' && ')
-if($LASTEXITCODE){throw 'App stop failed'}
+    $commands=$installed | ForEach-Object {"am force-stop --user 0 $_"}
+    & $adb -s $serial shell ($commands -join ' && ')
+    if($LASTEXITCODE){throw 'App stop failed'}
 }
 $clean=0
 foreach($delay in 250,500,750,1000){
@@ -55,12 +45,10 @@ foreach($delay in 250,500,750,1000){
             throw 'Android graphics or system server restarted during cleanup. Next launch blocked. Check crash logs.'
         }
         if(!$Keep){
-            'nmdphone: managed apps stopped, no remaining processes'
+            "$($expected): $($installed.Count) managed apps installed, no remaining processes"
         }
         return
     }
 }
 throw "Could not confirm two clean process samples. Remaining: $($left -join ', ')"
-} finally {
-    try {if($owned){$gate.ReleaseMutex()}} finally {$gate.Dispose()}
 }

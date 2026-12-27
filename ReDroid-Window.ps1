@@ -113,11 +113,7 @@ function Start-Mirror {
 }
 
 if(!(Test-Path -LiteralPath $exe)){throw 'Missing scrcpy'}
-$gate=[Threading.Mutex]::new($false,'Local\NmdReDroidWindow')
-$held=$false
-try {
-    try {$held=$gate.WaitOne(0)} catch [Threading.AbandonedMutexException] {$held=$true}
-    if(!$held){throw 'Another window launch is in progress.'}
+Invoke-NmdLocked {
     $existing=Get-ProjectClient
     if($existing){
         $health=Get-MirrorHealth
@@ -155,7 +151,4 @@ try {
         }
     }
     throw "No window reported within 12 s. Inspect scrcpy PID $($proc.Id)."
-} finally {
-    if($held){$gate.ReleaseMutex()}
-    $gate.Dispose()
 }
