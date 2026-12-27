@@ -11,6 +11,7 @@ fail() { echo "Native Wi-Fi: $1" >&2; exit "${2:-1}"; }
 ssid=ReDroid-Lab
 subnet=192.168.247.0/24
 forwarding=/proc/sys/net/ipv4/ip_forward
+comment_module=/sys/module/xt_comment
 snapshot_mode=management-peer
 
 default_uplink() {
@@ -48,6 +49,15 @@ rule() {
         fi
     fi
 }
+ensure_comment_module() {
+    local file
+    [[ -d $comment_module ]] && return 0
+    command -v modinfo >/dev/null || return 0
+    file=$(modinfo -n xt_comment 2>/dev/null || :)
+    if [[ $file == /* && -r $file ]]; then
+        modprobe xt_comment || return 1
+    fi
+}
 firewall() {
     local action=$1
     local nat=(nat POSTROUTING -s "$subnet" -o "$uplink" -j MASQUERADE)
@@ -56,6 +66,7 @@ firewall() {
     if [[ $action == remove ]]; then
         rule remove "${back[@]}" && rule remove "${out[@]}" && rule remove "${nat[@]}"
     else
+        [[ $action != ensure ]] || ensure_comment_module || return 1
         rule "$action" "${nat[@]}" && rule "$action" "${out[@]}" && rule "$action" "${back[@]}"
     fi
 }

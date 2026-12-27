@@ -856,6 +856,14 @@ main --rollback
 [[ $mgmt_rule == 1 ]]
 """, self.start + self.connected + self.remove_rules + self.stop)
 
+    def test_loads_xt_comment_module_on_cold_boot(self):
+        self.simulate("""
+rmdir "$comment_module"
+main --apply
+[[ -d $comment_module ]]
+main --rollback
+""", self.start + ["load-comment"] + self.connected + self.remove_rules + self.stop)
+
     def test_partial_firewall_and_connect_failures_unwind(self):
         self.simulate("broken=back; main --apply",
                       self.start + ["add-nat", "add-out", "del-out", "del-nat"] + self.stop, 24)

@@ -12,6 +12,8 @@ session=$state/g3
 config=$session/dnsmasq.conf
 pid_file=$session/dnsmasq.pid
 forwarding=$base/forwarding
+comment_module=$base/xt_comment
+mkdir "$comment_module"
 echo 1 > "$forwarding"
 declare -A rules=()
 printf -v docker_id '%064d' 1
@@ -65,7 +67,16 @@ observe() {
     echo '172.17.0.2/16 172.17.0.1 docker0'
     snapshot management-peer
 }
+modinfo() {
+    [[ $* == '-n xt_comment' ]] || unexpected modinfo "$@"
+    printf '%s\n' "$base/fixture"
+}
 modprobe() {
+    if [[ $* == xt_comment ]]; then
+        mkdir "$comment_module"
+        echo load-comment >> "$events"
+        return
+    fi
     [[ $* == '--first-time --ignore-install mac80211_hwsim radios=2' ]] || unexpected "$@"
     mkdir "$module"
     wireless=$base/all
