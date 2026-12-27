@@ -5,7 +5,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$here/stage_g3_ap_network.sh"
 
 usage() {
-    echo "Usage: bash bringup_native_wifi.sh [--dry-run|--status|--apply|--rollback] [--container NAME] [--adb-port PORT]"
+    echo "Usage: bash bringup_native_wifi.sh [--dry-run|--status|--apply|--rollback] [--container NAME] [--adb-port PORT] [--ssid SSID]"
 }
 fail() { echo "Native Wi-Fi: $1" >&2; exit "${2:-1}"; }
 ssid=ReDroid-Lab
@@ -59,16 +59,53 @@ ensure_comment_module() {
     fi
 }
 firewall() {
-    local action=$1
+    local action=$1 eth_cidr _ mgmt_dev guest_ip
     local nat=(nat POSTROUTING -s "$subnet" -o "$uplink" -j MASQUERADE)
     local out=(filter FORWARD -s "$subnet" -i g1ap0 -o "$uplink" -j ACCEPT)
     local back=(filter FORWARD -d "$subnet" -i "$uplink" -o g1ap0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT)
+    local mgmt_drop=()
+    if [[ -n ${baseline:-} ]] && read -r eth_cidr _ mgmt_dev _ <<<"$baseline"; then
+        guest_ip=${eth_cidr%%/*}
+        if [[ $guest_ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && $mgmt_dev =~ ^[a-zA-Z0-9_.-]{1,15}$ && $mgmt_dev != g1ap0 ]]; then
+            mgmt_drop=(filter FORWARD -s "$guest_ip/32" -i "$mgmt_dev" -j DROP)
+        fi
+    fi
     if [[ $action == remove ]]; then
-        rule remove "${back[@]}" && rule remove "${out[@]}" && rule remove "${nat[@]}"
+        { (( ! ${#mgmt_drop[@]} )) || rule remove "${mgmt_drop[@]}"; } &&
+            rule remove "${back[@]}" && rule remove "${out[@]}" && rule remove "${nat[@]}"
     else
         [[ $action != ensure ]] || ensure_comment_module || return 1
-        rule "$action" "${nat[@]}" && rule "$action" "${out[@]}" && rule "$action" "${back[@]}"
+        rule "$action" "${nat[@]}" && rule "$action" "${out[@]}" && rule "$action" "${back[@]}" &&
+            { (( ! ${#mgmt_drop[@]} )) || rule "$action" "${mgmt_drop[@]}"; }
     fi
+}
+demote_ethernet() {
+    local eth_id i
+    eth_id=$(local_docker exec "$cid" /system/bin/sh -c '
+        /system/bin/dumpsys connectivity | /system/bin/awk "
+        /^[ \t]*Active default network:[ \t]+/ { if (\$NF ~ /^[0-9]+\$/) id=\$NF; next }
+        /^[ \t]*Network Requests:/ { exit }
+        id && index(\$1, \"NetworkAgentInfo{network{\" id \"}\") == 1 {
+            if (\$0 ~ /InterfaceName: eth0([ }]|$)/) print id
+            exit
+        }"
+    ' 2>/dev/null || :)
+    [[ $eth_id =~ ^[0-9]+$ ]] || return 0
+    local_docker exec "$cid" service call connectivity 29 i32 1 i32 "$eth_id" i32 0 >/dev/null 2>&1 || true
+    for ((i=0; i<10; ++i)); do
+        if local_docker exec "$cid" /system/bin/sh -c '
+            /system/bin/dumpsys connectivity | /system/bin/awk "
+            /^[ \t]*Active default network:[ \t]+/ { if (\$NF ~ /^[0-9]+\$/) id=\$NF; next }
+            /^[ \t]*Network Requests:/ { exit }
+            id && index(\$1, \"NetworkAgentInfo{network{\" id \"}\") == 1 {
+                exit (\$0 ~ /InterfaceName: wlan0([ }]|$)/ ? 0 : 1)
+            }"
+        ' 2>/dev/null; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 0
 }
 
 associated() {
@@ -141,6 +178,7 @@ management_rule() {
 native_rollback() {
     local saved_mgmt=
     native_owner && { [[ ! -e $session ]] || owned_session; } || return 1
+    if [[ -f $session/baseline ]]; then baseline=$(<"$session/baseline"); fi
     firewall remove || return 1
     if [[ -e $session ]]; then
         baseline=$(<"$session/baseline")
@@ -187,6 +225,7 @@ finish_connection() {
     firewall ensure
     management_rule ensure
     if ! associated; then connect_android; fi
+    demote_ethernet
     native_owner && owned_session && healthy && firewall check && management_rule check && associated ||
         fail "native Wi-Fi health check failed"
     trap - EXIT INT TERM HUP
@@ -195,6 +234,7 @@ finish_connection() {
 
 main() {
     local planned native_status=1
+    ssid=ReDroid-Lab
     parse_args "$@"
     if [[ $mode == --status ]]; then
         [[ -e $state || -L $state ]] || fail "no owned session" 2
@@ -217,6 +257,9 @@ main() {
     if [[ -e $state || -L $state ]]; then
         resume_target
         native_owner || fail "unsafe or foreign session" 4
+        if (( ! ssid_set )) && [[ -f $conf ]]; then
+            ssid=$(awk -F= '$1=="ssid" {print $2}' "$conf")
+        fi
         if [[ $mode == --rollback ]]; then
             native_rollback || fail "rollback incomplete, retaining $state"
             echo "Native Wi-Fi: rollback complete"

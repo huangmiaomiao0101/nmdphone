@@ -1,7 +1,7 @@
 #requires -Version 7.0
 function Read-NmdConfiguration {
     $settings=& "$PSScriptRoot\config.example.ps1"
-    $fields='Container','Distro','Port','Data','Image','ImageId','BuildDir','NativeWifi',
+    $fields='Container','Distro','Port','Data','Image','ImageId','BuildDir','NativeWifi','WifiSsid',
             'Adb','Scrcpy','Jdk','Sdk','AndroidJar','D8Jar'
     # A selected data file replaces the legacy executable overrides completely.
     $file=$env:NMD_CONFIG
@@ -47,7 +47,8 @@ function Read-NmdConfiguration {
        $settings.Data -cnotmatch '^(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+\z' -or
        $settings.Port -notmatch '^[0-9]{1,5}\z' -or [int]$settings.Port -lt 1024 -or [int]$settings.Port -gt 65535 -or
        $settings.Image -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*\z' -or
-       ($settings.ImageId -and $settings.ImageId -cnotmatch '^sha256:[a-f0-9]{64}\z')){
+       ($settings.ImageId -and $settings.ImageId -cnotmatch '^sha256:[a-f0-9]{64}\z') -or
+       ($settings.WifiSsid -and $settings.WifiSsid -cnotmatch '^[A-Za-z0-9_.-]{1,32}\z')){
         throw 'Invalid nmdphone container, distribution, data mount, port or image configuration'
     }
     $settings.Port=[int]$settings.Port

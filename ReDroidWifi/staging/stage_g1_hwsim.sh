@@ -11,6 +11,7 @@ fail() { echo "G1: $1" >&2; exit "${2:-1}"; }
 
 parse_args() {
     local named=0 port_set=0
+    ssid_set=0
     mode=
     container=nmdphone
     adb_port=16558
@@ -35,6 +36,12 @@ parse_args() {
                 [[ ${1:-} =~ ^[1-9][0-9]{3,4}$ ]] && (( 1024 <= $1 && $1 <= 65535 )) ||
                     fail "invalid ADB port" 4
                 adb_port=$1 ;;
+            --ssid)
+                (( ${native_status:-0} == 1 && ! ssid_set )) || fail "unexpected or duplicate SSID" 4
+                ssid_set=1
+                shift
+                [[ ${1:-} =~ ^[A-Za-z0-9_.-]{1,32}$ ]] || fail "invalid SSID" 4
+                ssid=$1 ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; exit 4 ;;
         esac

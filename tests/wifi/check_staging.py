@@ -710,8 +710,8 @@ def radio_fixture(root):
 class NativeTests(unittest.TestCase):
     start = ["load", "rename-ap", "rename-sta", "ap-start", "scan", "move-4", "scan",
              "address-add", "dns-start"]
-    connected = ["add-nat", "add-out", "add-back", "enable", "connect"]
-    remove_rules = ["del-back", "del-out", "del-nat"]
+    connected = ["add-nat", "add-out", "add-back", "add-eth", "enable", "connect"]
+    remove_rules = ["del-eth", "del-back", "del-out", "del-nat"]
     stop = ["dns-stop", "address-del", "ap-stop", "return-4", "unload"]
 
     @classmethod
@@ -863,6 +863,15 @@ main --apply
 [[ -d $comment_module ]]
 main --rollback
 """, self.start + ["load-comment"] + self.connected + self.remove_rules + self.stop)
+
+    def test_custom_ssid_and_ethernet_demotion(self):
+        self.simulate("""
+eth_default=1
+main --apply --ssid Home_Lab_5G
+[[ $(awk -F= '$1=="ssid" {print $2}' "$conf") == Home_Lab_5G ]]
+main --status
+main --rollback
+""", self.start + self.connected + ["demote-eth"] + self.remove_rules + self.stop)
 
     def test_partial_firewall_and_connect_failures_unwind(self):
         self.simulate("broken=back; main --apply",

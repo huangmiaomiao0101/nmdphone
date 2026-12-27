@@ -45,13 +45,17 @@ local_docker() {
             wifi=enabled; echo enable >> "$events" ;;
         "exec $cid cmd wifi status")
             [[ $wifi == enabled ]] && echo 'Wi-Fi is enabled' ;;
-        "exec -i $cid sh -c "*"cmd wifi connect-network "*' wpa2 '*" wifi ReDroid-Lab")
+        "exec -i $cid sh -c "*"cmd wifi connect-network "*' wpa2 '*" wifi $ssid")
             local key
             read -r key
             [[ $key =~ ^[a-f0-9]{32}$ && $(<"$conf") == *"wpa_passphrase=$key"* ]] || exit 92
             echo connect >> "$events"
             [[ ${broken:-} != connect ]] || return 23
             wifi=connected ;;
+        "exec $cid /system/bin/sh -c "*)
+            if [[ ${eth_default:-0} == 1 ]]; then echo 100; else return 0; fi ;;
+        "exec $cid service call connectivity 29 i32 1 i32 100 i32 0")
+            eth_default=0; echo demote-eth >> "$events" ;;
         *) unexpected docker ;;
     esac
 }
@@ -130,7 +134,7 @@ net() {
         'timeout '*) "$@" ;;
         'iw dev wlan0 link')
             if [[ $wifi == connected ]]; then
-                printf 'Connected to 02:00:00:00:00:01 (on wlan0)\n    SSID: ReDroid-Lab\n'
+                printf 'Connected to 02:00:00:00:00:01 (on wlan0)\n    SSID: %s\n' "$ssid"
             else echo 'Not connected.'; fi ;;
         'ip -4 -o addr show dev wlan0 scope global') echo '3: wlan0 inet 192.168.247.28/24' ;;
         'ip -4 rule show') [[ ${mgmt_rule:-0} == 1 ]] && echo '100:	from 172.17.0.2 to 172.17.0.1 lookup main' || true ;;
@@ -169,6 +173,7 @@ iptables() {
         'nat POSTROUTING -s 192.168.247.0/24 -o uplink -j MASQUERADE') name=nat ;;
         'filter FORWARD -s 192.168.247.0/24 -i g1ap0 -o uplink -j ACCEPT') name=out ;;
         'filter FORWARD -d 192.168.247.0/24 -i uplink -o g1ap0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT') name=back ;;
+        'filter FORWARD -s 172.17.0.2/32 -i docker0 -j DROP') name=eth ;;
         *) unexpected iptables "$@" ;;
     esac
     case "$op" in

@@ -94,6 +94,7 @@ function Invoke-NativeWifi([ValidateSet('--apply','--rollback','--status')][stri
     $linuxPath=Invoke-Client wsl.exe ($wslArgs+@('wslpath','-a','-u',$wifiScript))
     if(!$linuxPath.StartsWith('/')){throw 'Cannot resolve native Wi-Fi script inside WSL'}
     $arguments=$wslArgs+@('bash',$linuxPath,$Mode,'--container',$name,'--adb-port',"$($nmd.Port)")
+    if($nmd.WifiSsid){$arguments+=@('--ssid',$nmd.WifiSsid)}
     if($Mode -eq '--status'){
         try {
             $null=Invoke-Client wsl.exe $arguments 20
