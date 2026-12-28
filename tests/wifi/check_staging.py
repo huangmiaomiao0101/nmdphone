@@ -708,7 +708,7 @@ def radio_fixture(root):
 
 
 class NativeTests(unittest.TestCase):
-    start = ["load", "rename-ap", "rename-sta", "ap-start", "scan", "move-4", "scan",
+    start = ["load", "rename-ap", "rename-sta", "mac-ap", "mac-sta", "ap-start", "scan", "move-4", "scan",
              "address-add", "dns-start"]
     connected = ["add-nat", "add-out", "add-back", "add-eth", "enable", "connect"]
     remove_rules = ["del-eth", "del-back", "del-out", "del-nat"]
@@ -869,6 +869,8 @@ main --rollback
 eth_default=1
 main --apply --ssid Home_Lab_5G
 [[ $(awk -F= '$1=="ssid" {print $2}' "$conf") == Home_Lab_5G ]]
+[[ $(<"$net_class/g1ap0/address") == c4:6e:1f:4b:92:18 ]]
+[[ $(<"$net_class/wlan0/address") == 50:ec:50:7b:34:2c ]]
 main --status
 main --rollback
 """, self.start + self.connected + ["demote-eth"] + self.remove_rules + self.stop)

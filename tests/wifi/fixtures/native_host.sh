@@ -98,6 +98,12 @@ ip() {
         '-4 -o route show default') echo 'default via 10.0.0.1 dev uplink' ;;
         'link set dev wlAP name g1ap0') echo rename-ap >> "$events" ;;
         'link set dev wlSTA name wlan0') net_class=$base/renamed; echo rename-sta >> "$events" ;;
+        "link set dev g1ap0 address $ap_mac")
+            printf '%s\n' "$ap_mac" > "$net_class/g1ap0/address"
+            echo mac-ap >> "$events" ;;
+        "link set dev wlan0 address $sta_mac")
+            printf '%s\n' "$sta_mac" > "$net_class/wlan0/address"
+            echo mac-sta >> "$events" ;;
         'link set dev wlan0 up'|'link set dev wlan0 down') : ;;
         '-4 -o address show dev g1ap0')
             if [[ -f $base/address ]]; then echo "2: g1ap0 inet $address scope global $label\ valid_lft forever"; fi ;;
@@ -134,7 +140,7 @@ net() {
         'timeout '*) "$@" ;;
         'iw dev wlan0 link')
             if [[ $wifi == connected ]]; then
-                printf 'Connected to 02:00:00:00:00:01 (on wlan0)\n    SSID: %s\n' "$ssid"
+                printf 'Connected to %s (on wlan0)\n    SSID: %s\n' "$(<"$net_class/g1ap0/address")" "$ssid"
             else echo 'Not connected.'; fi ;;
         'ip -4 -o addr show dev wlan0 scope global') echo '3: wlan0 inet 192.168.247.28/24' ;;
         'ip -4 rule show') [[ ${mgmt_rule:-0} == 1 ]] && echo '100:	from 172.17.0.2 to 172.17.0.1 lookup main' || true ;;
@@ -146,6 +152,7 @@ net() {
 }
 hostapd() {
     [[ $* == "-B -P $pidfile $conf" && $(<"$conf") == *"ssid=$ssid"* &&
+       $(<"$conf") == *'ieee80211n=1'* && $(<"$conf") == *'wmm_enabled=1'* &&
        $(<"$conf") == *'wpa=2'* && $(<"$conf") == *'wpa_key_mgmt=WPA-PSK'* ]] || exit 93
     echo 66 > "$pidfile"
     echo ap-start >> "$events"

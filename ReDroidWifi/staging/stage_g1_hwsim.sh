@@ -59,6 +59,8 @@ wireless=/sys/class/ieee80211
 net_class=/sys/class/net
 conf=$state/hostapd.conf
 pidfile=$state/hostapd.pid
+ap_mac=c4:6e:1f:4b:92:18
+sta_mac=50:ec:50:7b:34:2c
 stopped=0
 snapshot_mode=full
 native_status=0
@@ -342,6 +344,8 @@ apply() {
     management_ok
     ip link set dev "$ap_dev" name g1ap0
     if [[ $sta_dev != wlan0 ]]; then ip link set dev "$sta_dev" name wlan0; fi
+    ip link set dev g1ap0 address "$ap_mac"
+    ip link set dev wlan0 address "$sta_mac"
     host_interface g1ap0 "$ap_phy" "$ap_index" && host_interface wlan0 "$sta_phy" "$sta_index" ||
         fail "radio mapping changed during rename"
     # Android's WPA2 shell command takes a passphrase, not a raw 256-bit PSK.
@@ -353,6 +357,8 @@ driver=nl80211
 ssid=$ssid
 hw_mode=g
 channel=1
+ieee80211n=1
+wmm_enabled=1
 ap_isolate=1
 wpa=2
 wpa_key_mgmt=WPA-PSK
