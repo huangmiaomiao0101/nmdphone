@@ -1,0 +1,313 @@
+diff --git a/arch/x86/kernel/cpu/proc.c b/arch/x86/kernel/cpu/proc.c
+index 6571d43..e5ff717 100644
+--- a/arch/x86/kernel/cpu/proc.c
++++ b/arch/x86/kernel/cpu/proc.c
+@@ -6,6 +6,7 @@
+ #include <linux/cpufreq.h>
+ #include <asm/prctl.h>
+ #include <linux/proc_fs.h>
++#include <linux/maord_ns_view.h>
+ 
+ #include "cpu.h"
+ 
+@@ -67,6 +68,21 @@ static int show_cpuinfo(struct seq_file *m, void *v)
+ 	int i;
+ 
+ 	cpu = c->cpu_index;
++	if (maord_ns_view_active()) {
++		if (cpu >= MAORD_VIRTUAL_CPUS)
++			return 0;
++		seq_printf(m,
++			   "processor\t: %u\n"
++			   "BogoMIPS\t: 38.40\n"
++			   "Features\t: fp asimd aes pmull crc32 atomics\n"
++			   "CPU implementer\t: 0x41\n"
++			   "CPU architecture: 8\n"
++			   "CPU variant\t: 0x0\n"
++			   "CPU part\t: 0x%x\n"
++			   "CPU revision\t: 1\n\n",
++			   cpu, cpu < 2 ? 0xd85 : 0xd87);
++		return 0;
++	}
+ 	seq_printf(m, "processor\t: %u\n"
+ 		   "vendor_id\t: %s\n"
+ 		   "cpu family\t: %d\n"
+@@ -159,6 +175,8 @@ static int show_cpuinfo(struct seq_file *m, void *v)
+ static void *c_start(struct seq_file *m, loff_t *pos)
+ {
+ 	*pos = cpumask_next(*pos - 1, cpu_online_mask);
++	if (maord_ns_view_active() && (*pos) >= MAORD_VIRTUAL_CPUS)
++		return NULL;
+ 	if ((*pos) < nr_cpu_ids)
+ 		return &cpu_data(*pos);
+ 	return NULL;
+diff --git a/drivers/base/cpu.c b/drivers/base/cpu.c
+index fa0a2ee..7135d49 100644
+--- a/drivers/base/cpu.c
++++ b/drivers/base/cpu.c
+@@ -13,6 +13,7 @@
+ #include <linux/node.h>
+ #include <linux/gfp.h>
+ #include <linux/slab.h>
++#include <linux/maord_ns_view.h>
+ #include <linux/percpu.h>
+ #include <linux/acpi.h>
+ #include <linux/of.h>
+@@ -218,6 +219,8 @@ static ssize_t show_cpus_attr(struct device *dev,
+ {
+ 	struct cpu_attr *ca = container_of(attr, struct cpu_attr, attr);
+ 
++	if (maord_ns_view_active())
++		return sysfs_emit(buf, "0-%d\n", MAORD_VIRTUAL_CPUS - 1);
+ 	return cpumap_print_to_pagebuf(true, buf, ca->map);
+ }
+ 
+@@ -237,6 +240,8 @@ static struct cpu_attr cpu_attrs[] = {
+ static ssize_t print_cpus_kernel_max(struct device *dev,
+ 				     struct device_attribute *attr, char *buf)
+ {
++	if (maord_ns_view_active())
++		return sysfs_emit(buf, "%d\n", MAORD_VIRTUAL_CPUS - 1);
+ 	return sysfs_emit(buf, "%d\n", NR_CPUS - 1);
+ }
+ static DEVICE_ATTR(kernel_max, 0444, print_cpus_kernel_max, NULL);
+diff --git a/fs/proc/cmdline.c b/fs/proc/cmdline.c
+index a6f7612..d60967c 100644
+--- a/fs/proc/cmdline.c
++++ b/fs/proc/cmdline.c
+@@ -3,10 +3,16 @@
+ #include <linux/init.h>
+ #include <linux/proc_fs.h>
+ #include <linux/seq_file.h>
++#include <linux/maord_ns_view.h>
+ #include "internal.h"
+ 
+ static int cmdline_proc_show(struct seq_file *m, void *v)
+ {
++	if (maord_ns_view_active()) {
++		seq_puts(m, MAORD_ANDROID_CMDLINE);
++		seq_putc(m, '\n');
++		return 0;
++	}
+ 	seq_puts(m, saved_command_line);
+ 	seq_putc(m, '\n');
+ 	return 0;
+diff --git a/fs/proc/stat.c b/fs/proc/stat.c
+index 8b444e8..c78d4e8 100644
+--- a/fs/proc/stat.c
++++ b/fs/proc/stat.c
+@@ -13,6 +13,7 @@
+ #include <linux/time_namespace.h>
+ #include <linux/irqnr.h>
+ #include <linux/sched/cputime.h>
++#include <linux/maord_ns_view.h>
+ #include <linux/tick.h>
+ 
+ #ifndef arch_irq_stat_cpu
+@@ -140,6 +141,8 @@ static int show_stat(struct seq_file *p, void *v)
+ 		struct kernel_cpustat kcpustat;
+ 		u64 *cpustat = kcpustat.cpustat;
+ 
++		if (maord_ns_view_active() && i >= MAORD_VIRTUAL_CPUS)
++			continue;
+ 		kcpustat_cpu_fetch(&kcpustat, i);
+ 
+ 		/* Copy values here to work around gcc-2.95.3, gcc-2.96 */
+diff --git a/fs/proc/task_mmu.c b/fs/proc/task_mmu.c
+index b490245..f870057 100644
+--- a/fs/proc/task_mmu.c
++++ b/fs/proc/task_mmu.c
+@@ -13,6 +13,7 @@
+ #include <linux/mempolicy.h>
+ #include <linux/rmap.h>
+ #include <linux/swap.h>
++#include <linux/maord_ns_view.h>
+ #include <linux/sched/mm.h>
+ #include <linux/swapops.h>
+ #include <linux/mmu_notifier.h>
+@@ -496,8 +497,23 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
+ 	seq_putc(m, '\n');
+ }
+ 
++static bool maord_should_skip_vma(struct vm_area_struct *vma)
++{
++	char buf[256];
++	char *p;
++
++	if (!vma || !vma->vm_file || !maord_ns_view_active())
++		return false;
++	p = d_path(&vma->vm_file->f_path, buf, sizeof(buf));
++	if (IS_ERR(p))
++		return false;
++	return maord_is_hidden_path(p);
++}
++
+ static int show_map(struct seq_file *m, void *v)
+ {
++	if (maord_should_skip_vma(v))
++		return 0;
+ 	show_map_vma(m, v);
+ 	return 0;
+ }
+@@ -1370,6 +1386,8 @@ static int show_smap(struct seq_file *m, void *v)
+ 	struct vm_area_struct *vma = v;
+ 	struct mem_size_stats mss = {};
+ 
++	if (maord_should_skip_vma(vma))
++		return 0;
+ 	smap_gather_stats(vma, &mss, 0);
+ 
+ 	show_map_vma(m, vma);
+diff --git a/fs/proc/version.c b/fs/proc/version.c
+index 02e3c3c..4720933 100644
+--- a/fs/proc/version.c
++++ b/fs/proc/version.c
+@@ -5,10 +5,20 @@
+ #include <linux/proc_fs.h>
+ #include <linux/seq_file.h>
+ #include <linux/utsname.h>
++#include <linux/maord_ns_view.h>
+ #include "internal.h"
+ 
+ static int version_proc_show(struct seq_file *m, void *v)
+ {
++	if (maord_ns_view_active()) {
++		seq_printf(m,
++			"Linux version %s (build-user@build-host) "
++			"(Android (11368308, +pgo, +bolt, +lto, +mlgo, based on r510928) "
++			"clang version 18.0.0, LLD 18.0.0) %s\n",
++			MAORD_ANDROID_RELEASE,
++			MAORD_ANDROID_VERSION);
++		return 0;
++	}
+ 	seq_printf(m, linux_proc_banner,
+ 		utsname()->sysname,
+ 		utsname()->release,
+diff --git a/fs/proc_namespace.c b/fs/proc_namespace.c
+index 5c555db..28b5b03 100644
+--- a/fs/proc_namespace.c
++++ b/fs/proc_namespace.c
+@@ -12,6 +12,7 @@
+ #include <linux/security.h>
+ #include <linux/fs_struct.h>
+ #include <linux/sched/task.h>
++#include <linux/maord_ns_view.h>
+ 
+ #include "proc/internal.h" /* only for get_proc_task() in ->open() */
+ 
+@@ -125,8 +126,11 @@ static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
+ 	if (err)
+ 		goto out;
+ 	show_vfsmnt_opts(m, mnt);
+-	if (sb->s_op->show_options)
+-		err = sb->s_op->show_options(m, mnt_path.dentry);
++	if (sb->s_op->show_options) {
++		if (!maord_ns_view_active() || !sb->s_type || !sb->s_type->name ||
++		    strcmp(sb->s_type->name, "overlay") != 0)
++			err = sb->s_op->show_options(m, mnt_path.dentry);
++	}
+ 	seq_puts(m, " 0 0\n");
+ out:
+ 	return err;
+@@ -183,8 +187,11 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
+ 	err = show_sb_opts(m, sb);
+ 	if (err)
+ 		goto out;
+-	if (sb->s_op->show_options)
+-		err = sb->s_op->show_options(m, mnt->mnt_root);
++	if (sb->s_op->show_options) {
++		if (!maord_ns_view_active() || !sb->s_type || !sb->s_type->name ||
++		    strcmp(sb->s_type->name, "overlay") != 0)
++			err = sb->s_op->show_options(m, mnt->mnt_root);
++	}
+ 	seq_putc(m, '\n');
+ out:
+ 	return err;
+diff --git a/include/linux/maord_ns_view.h b/include/linux/maord_ns_view.h
+new file mode 100644
+index 0000000..d74326f
+--- /dev/null
++++ b/include/linux/maord_ns_view.h
+@@ -0,0 +1,48 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _LINUX_MAORD_NS_VIEW_H
++#define _LINUX_MAORD_NS_VIEW_H
++
++#include <linux/cred.h>
++#include <linux/pid_namespace.h>
++#include <linux/sched.h>
++#include <linux/string.h>
++#include <linux/types.h>
++
++#define MAORD_VIRTUAL_CPUS 8
++#define MAORD_ANDROID_RELEASE "6.6.56-android15-8-g5c0f3c2d8a14-ab12649811"
++#define MAORD_ANDROID_VERSION "#1 SMP PREEMPT Thu Jun  5 08:14:22 UTC 2025"
++#define MAORD_ANDROID_CMDLINE \
++	"console=ttyMSM0,115200n8 androidboot.hardware=qcom " \
++	"androidboot.verifiedbootstate=green androidboot.vbmeta.device_state=locked " \
++	"androidboot.bootdevice=1d84000.ufshc androidboot.slot_suffix=_a loop.max_part=7"
++
++extern bool maord_ns_view;
++
++/*
++ * Active only for non-root Android app UIDs (>= 10000) running inside a
++ * non-initial PID namespace (container). Host WSL2 processes and Android
++ * system daemons (uid < 10000) always observe the native host view.
++ */
++static inline bool maord_ns_view_active(void)
++{
++	if (!maord_ns_view)
++		return false;
++	if (task_active_pid_ns(current) == &init_pid_ns)
++		return false;
++	return from_kuid_munged(current_user_ns(), current_uid()) >= 10000;
++}
++
++static inline bool maord_is_hidden_path(const char *path)
++{
++	if (!path)
++		return false;
++	return strstr(path, "/memfd:") != NULL ||
++	       strstr(path, ".cpuinfo") != NULL ||
++	       strstr(path, "containerd") != NULL ||
++	       strstr(path, "/docker/") != NULL ||
++	       strstr(path, "libndk_translation") != NULL ||
++	       strstr(path, "libberberis") != NULL ||
++	       strstr(path, "redroid") != NULL;
++}
++
++#endif /* _LINUX_MAORD_NS_VIEW_H */
+diff --git a/kernel/sys.c b/kernel/sys.c
+index 8b58eec..2003186 100644
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -13,6 +13,8 @@
+ #include <linux/reboot.h>
+ #include <linux/prctl.h>
+ #include <linux/highuid.h>
++#include <linux/moduleparam.h>
++#include <linux/maord_ns_view.h>
+ #include <linux/fs.h>
+ #include <linux/kmod.h>
+ #include <linux/ksm.h>
+@@ -1348,6 +1350,9 @@ static int override_release(char __user *release, size_t len)
+ 	return ret;
+ }
+ 
++bool maord_ns_view = true;
++core_param(maord_ns_view, maord_ns_view, bool, 0644);
++
+ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
+ {
+ 	struct new_utsname tmp;
+@@ -1355,6 +1360,10 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
+ 	down_read(&uts_sem);
+ 	memcpy(&tmp, utsname(), sizeof(tmp));
+ 	up_read(&uts_sem);
++	if (maord_ns_view_active()) {
++		strscpy(tmp.release, MAORD_ANDROID_RELEASE, sizeof(tmp.release));
++		strscpy(tmp.version, MAORD_ANDROID_VERSION, sizeof(tmp.version));
++	}
+ 	if (copy_to_user(name, &tmp, sizeof(tmp)))
+ 		return -EFAULT;
+ 

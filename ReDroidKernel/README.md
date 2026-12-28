@@ -1,0 +1,45 @@
+# ReDroidKernel — WSL2 `6.18 LTS (patch 2)` 容器命名空间视图隔离补丁
+
+面向本机 WSL2 内核源码树 `/opt/nmdphone-kernel/kernel-wifi`（`6.18-LTS-microsoft-standard-WSL2-maord+`）的最小只读视图隔离补丁，将原用户态 `memfd` / `.cpuinfo` 补丁下沉至内核层，覆盖 ARM64 与原生 x86_64（如 WebView）容器应用进程。
+
+## 作用域守卫（零宿主机影响）
+
+所有改动统一受 `include/linux/maord_ns_view.h` 中的 `maord_ns_view_active()` 保护：
+
+1. 内核开关 `maord_ns_view != 0`（支持运行时与启动参数双回滚）
+2. 非初始 PID 命名空间：`task_active_pid_ns(current) != &init_pid_ns`
+3. 容器应用 UID：`from_kuid_munged(current_user_ns(), current_uid()) >= 10000`
+
+WSL2 宿主机进程与 Android 系统守护进程（`uid < 10000`）始终读取原生宿主机视图。
+
+## 8 个内核 Hook 点
+
+| 文件 | 函数 | 隔离行为（仅对容器应用 UID 生效） |
+|---|---|---|
+| `include/linux/maord_ns_view.h` | `maord_ns_view_active()` | 统一命名空间 + UID 守卫与路径过滤辅助函数 |
+| `kernel/sys.c` | `newuname` + `core_param` | 定义 `maord_ns_view` 参数；返回 Android 16 GKI `release`/`version` |
+| `fs/proc/version.c` | `version_proc_show` | 与 `newuname` 对齐的 `/proc/version` |
+| `fs/proc/cmdline.c` | `cmdline_proc_show` | 返回整洁 Android verified-boot cmdline，过滤宿主机参数 |
+| `arch/x86/kernel/cpu/proc.c` | `show_cpuinfo` / `c_start` | 8 核（`0-7`）ARMv8 视图，无需 `memfd`/`.cpuinfo` 临时文件 |
+| `fs/proc/stat.c` | `show_stat` | 仅输出 `cpu0`..`cpu7`，不改变宿主机 24 核调度算力 |
+| `drivers/base/cpu.c` | `show_cpus_attr` / `print_cpus_kernel_max` | `/sys/devices/system/cpu/{online,possible,present}` 输出 `0-7` |
+| `fs/proc/task_mmu.c` | `show_map` / `show_smap` | 过滤 `memfd:`、`.cpuinfo`、`containerd`、`libndk_translation`、`libberberis`、`redroid` 映射 |
+| `fs/proc_namespace.c` | `show_vfsmnt` / `show_mountinfo` | 隐藏 `overlay` 挂载选项中的宿主机 `containerd` 路径，保留根挂载点 |
+
+## 回滚方式
+
+1. **实时关闭（免重启）**：`echo 0 > /sys/module/kernel/parameters/maord_ns_view`
+2. **启动参数关闭**：在 `.wslconfig` 的 `kernelCommandLine` 中追加 `maord_ns_view=0`
+3. **内核文件回滚**：原 `bzImage-wifi` 与 `maord-wifi.vhdx` 不被覆盖，随时切回即可
+
+## 验证与构建
+
+```powershell
+# 离线静态校验 + 只读 git apply --check
+python tests/kernel/check.py
+```
+
+```bash
+# WSL2 内核增量编译（输出到 /opt/nmdphone-kernel/out/bzImage-stealth）
+bash ReDroidKernel/build-kernel.sh --build
+```

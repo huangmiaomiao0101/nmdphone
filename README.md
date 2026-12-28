@@ -31,8 +31,9 @@ try {
 | 结束应用，保留数据 | `.\ReDroid-Close.ps1` |
 | 离线生命周期测试 | `pwsh -NoProfile -File .\tests\lifecycle\Test-Lifecycle.ps1` |
 | 离线审计与 Wi-Fi 测试 | `python -B tests/audit/check.py` · `python -B tests/wifi/check.py` · `python -B tests/wifi/check_staging.py` |
+| 离线内核/HAL/兼容层测试 | `python -B tests/kernel/check.py` · `python -B tests/profile/check.py` · `python -B tests/runtime/check.py` · `python -B tests/sensors/check.py` |
 | 工作区只读隐私检查 | `python -B tools/audit.py` |
 
 关闭投屏不会结束应用。手动操作期间暂停脚本，结束后再清场。请勿共享包含敏感信息的页面、控制台和日志。受保护窗口可能显示黑屏，工具不关闭系统保护。
 
-[控件操作与故障排查](docs/usage.md) · [可选的原生 Wi-Fi](docs/wifi.md) · [发布前的隐私检查](docs/release.md) · [可选兼容源码说明](ReDroidSurface/runtime.md)
+[控件操作与故障排查](docs/usage.md) · [可选的原生 Wi-Fi](docs/wifi.md) · [Wi-Fi 架构设计](docs/wifi-architecture.md) · [发布前的隐私检查](docs/release.md) · [内核隔离补丁](ReDroidKernel/README.md) · [可选兼容源码说明](ReDroidSurface/runtime.md) · [设备拟真架构蓝图](docs/device-emulation-blueprint.md) · [反检测待做清单](docs/anti-detection-backlog.md) · [App 兼容调研](docs/app-compat-research.md)

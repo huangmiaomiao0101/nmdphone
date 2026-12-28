@@ -1,0 +1,5 @@
+service vendor.health-default /vendor/bin/hw/android.hardware.health-service.mock
+    class hal
+    user system
+    group system
+    interface aidl android.hardware.health.IHealth/default
