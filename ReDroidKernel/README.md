@@ -1,6 +1,9 @@
-# ReDroidKernel — WSL2 `6.18 LTS (patch 2)` 容器命名空间视图隔离补丁
+# ReDroidKernel — WSL2 `6.18 LTS` 容器内核补丁集
 
-面向本机 WSL2 内核源码树 `/opt/nmdphone-kernel/kernel-wifi`（`6.18-LTS-microsoft-standard-WSL2-maord+`）的最小只读视图隔离补丁，将原用户态 `memfd` / `.cpuinfo` 补丁下沉至内核层，覆盖 ARM64 与原生 x86_64（如 WebView）容器应用进程。
+本目录包含面向 WSL2 6.18 LTS 内核源码树的两份只读兼容与隔离补丁：
+
+- **`maord-container-ns.patch`**：容器命名空间视图隔离补丁，将原用户态 `memfd` / `.cpuinfo` 补丁下沉至内核层，同时覆盖 ARM64 转译进程与原生 x86_64（如 System WebView）应用进程。
+- **`memfd.patch`**：为 `mm/shmem.c` 匿名 `memfd` 补充只读 `ASHMEM_GET_SIZE` ioctl 兼容（校验方式：`patch --dry-run -p0 mm/shmem.c < ReDroidKernel/memfd.patch`）。
 
 ## 作用域守卫（零宿主机影响）
 

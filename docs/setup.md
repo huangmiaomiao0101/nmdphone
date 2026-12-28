@@ -12,7 +12,7 @@ ls -l /dev/binder* /dev/dma_heap/system
 sudo docker info
 ```
 
-若 Binder 为模块，先检查对应内核的 binder_linux 模块是否已加载。没有支持时，按 [WSL 内核配置](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-config) 使用自行审查、版本匹配的内核和模块。自定义内核影响所有 WSL2 发行版，切换前保存其他任务。仓库的 `kernel/memfd.patch` 仅适用于匹配的内核源码，不能代替 Binder、DMA-BUF 或完整内核。详见[兼容说明](../ReDroidSurface/runtime.md)。
+若 Binder 为模块，先检查对应内核的 binder_linux 模块是否已加载。没有支持时，按 [WSL 内核配置](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-config) 使用自行审查、版本匹配的内核和模块。自定义内核影响所有 WSL2 发行版，切换前保存其他任务。仓库的 `ReDroidKernel/memfd.patch` 与 `ReDroidKernel/maord-container-ns.patch` 仅适用于匹配的内核源码，不能代替 Binder、DMA-BUF 或完整内核。详见 [架构与底层模块说明](architecture.md) 与 [内核补丁说明](../ReDroidKernel/README.md)。
 
 ## 2. 配置 Windows 工具
 

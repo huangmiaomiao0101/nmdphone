@@ -28,4 +28,17 @@ MaoNodes 支持 list、find、click、fill 和 scroll。accepted 仅表示动作
 - 登录页黑屏时运行 CheckDisplay。受保护画面须由用户在受支持的界面处理。客户端重连逻辑按 scrcpy 5.1 的参数识别，其他版本需要手动检查残留窗口。
 - 清场核对 [Apps.psd1](../Apps.psd1) 中已安装的受管应用进程和核心服务。核心服务重启时先排查图形服务与 Binder，再切换应用。不要用清数据解决系统服务异常。
 - Diagnose 默认只汇总本地日志。加 `-Network` 会对代码列出的外部站点做 DNS、TCP、TLS 连通性测试，不提交表单。
-- 只读健康基线差分与离线 tracefs 解析见 [ReDroidAudit](../ReDroidAudit/README.md)（入口 `ReDroid-Audit.py`）；原生 Wi-Fi 诊断与门禁检查见 [可选的原生 Wi-Fi](wifi.md)（入口 `ReDroid-Wifi.py`）。
+- 原生 Wi-Fi 诊断与门禁检查见 [可选的原生 Wi-Fi](wifi.md)（入口 `ReDroid-Wifi.py`）。
+
+## 只读审计（`ReDroid-Audit.py` · M0 JSONL v1）
+
+`ReDroid-Audit.py` 仅依赖 Python 标准库，以单份 UTF-8 JSONL 文件承载四张表（`env` / `cap` / `timeline` / `fault`，按 `table` 字段区分），用于只读基线采集、差分回归与离线 tracefs 解析。指定输出文件时只新建不覆盖；完整私有采样请保存在仓库外（参见 [发布前的隐私检查](release.md)）。
+
+```powershell
+python -B ReDroid-Audit.py collect --fixture baseline -o baseline.jsonl
+python -B ReDroid-Audit.py collect --fixture current -o current.jsonl
+python -B ReDroid-Audit.py validate current.jsonl
+python -B ReDroid-Audit.py diff baseline.jsonl current.jsonl -o summary.md
+python -B ReDroid-Audit.py parse-trace export --boot-id boot-1 -o trace.jsonl
+python -B tests/audit/check.py
+```

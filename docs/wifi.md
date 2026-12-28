@@ -14,6 +14,26 @@
 
 每次仅运行一个会话。脚本把一块虚拟无线电留在 Ubuntu 供 hostapd 使用，另一块移入容器供 Android 的 `wlan0` 扫描和关联。独立的 dnsmasq 在 `g1ap0` 提供 DHCP 和 DNS，地址池为 `192.168.247.20–99`，网关为 `192.168.247.1`。外部 DNS 按宿主现有解析器配置转发。不会开启全局转发、改写宿主 DNS 或替换默认路由。
 
+```text
+WSL2 内核 (mac80211_hwsim 双无线电 + 同 netgroup)
+  ├── PHY-AP  (Ubuntu g1ap0): hostapd (802.11n + WMM, 全球单播 OUI) + dnsmasq (DHCP/DNS)
+  └── PHY-STA (容器内 wlan0): wificond + Android 16 wpa_supplicant (ISupplicant)
+        → WifiService → IpClient → ConnectivityService / netd → NetworkMonitor (VALIDATED)
+```
+
+### G0→G5 单调验收门禁（与 `ReDroidWifi/plan.py` 一致）
+
+前置门禁未通过时后续门禁判 `NOT_APPLICABLE`；触发 `adb_lost`、`management_leak`、`boot_loop`、`service_crash` 或 `host_network_changed` 时立即回滚：
+
+| Gate | 核心验证项 | 失败回滚动作 |
+| --- | --- | --- |
+| **G0** | 五层只读盘点（内核、镜像、服务/HAL、nl80211、VINTF、init rc） | 停止暂存，补齐盘点 |
+| **G1** | `mac80211_hwsim` 动态双 PHY、同 netgroup、netns 隔离、AP 扫描、ADB 可达 | 仅释放本会话测试 AP、无线电与命名空间 |
+| **G2** | `wpa_supplicant` ABI、VINTF/init/SELinux、无 Vendor HAL 下 STA 扫描关联 | 整包回退暂存镜像与配置 |
+| **G3** | DHCP 获址、DNS 解析、策略路由、切默认网期间 ADB 不中断、`VALIDATED` | 恢复策略规则、路由与 DNS 并复检 ADB |
+| **G4** | 多网络/VPN 叠加、断线重连与恢复期间 ADB 连续性 | 停止故障注入，恢复上一稳定配置 |
+| **G5** | 移除旧 `virt_wifi` / 框架补丁后的冷启动、长稳压测与零核心服务重启 | 停止晋级，按快照整体还原 |
+
 ## 启动、检查和回收
 
 在 Windows 的私有配置文件中将 `NativeWifi` 设为 `$true`，或仅在当前 PowerShell 进程中使用环境变量。以下假定已部署匹配的控件 DEX。
