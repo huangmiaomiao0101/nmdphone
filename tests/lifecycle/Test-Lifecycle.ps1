@@ -11,6 +11,8 @@ $external=Join-Path $fixture 'selected.psd1'
 $legacy=Join-Path $fixture 'config.local.ps1'
 $wifiDir=Join-Path $fixture 'ReDroidWifi\staging'
 $wifiFile=Join-Path $wifiDir 'bringup_native_wifi.sh'
+$touchDir=Join-Path $fixture 'ReDroidSurface\input'
+$touchFile=Join-Path $touchDir 'touch_lifecycle.sh'
 $gitRoot=Split-Path (Split-Path (Get-Command git.exe -CommandType Application | Select-Object -First 1).Source)
 $awk=Join-Path $gitRoot 'usr\bin\awk.exe'
 if(!(Test-Path -LiteralPath $awk -PathType Leaf)){throw 'Install Git for Windows with its bundled awk for the offline filter tests.'}
@@ -141,7 +143,20 @@ try {
                 "docker start $fixtureId" {$sim.Log.Add('start'); $sim.State='running'; return}
                 "docker stop -t 20 $fixtureId" {$sim.Log.Add('stop'); $sim.State='exited'; return}
                 'sync -f /opt/fixture/data' {$sim.Log.Add('sync'); return}
-                'wslpath -a -u *' {$sim.Log.Add('wslpath'); return '/fixture/wifi.sh'}
+                'wslpath -a -u *' {
+                    $sim.Log.Add('wslpath')
+                    if($Arguments[-1] -like '*touch_lifecycle.sh'){return '/fixture/touch.sh'}
+                    return '/fixture/wifi.sh'
+                }
+                'bash /fixture/touch.sh * --container fixture' {
+                    $sim.Log.Add('touch:'+$Arguments[7])
+                    if($sim.TouchExit){
+                        $failure=[InvalidOperationException]::new('fixture touch failure')
+                        $failure.Data['ExitCode']=$sim.TouchExit
+                        throw $failure
+                    }
+                    return
+                }
                 'bash /fixture/wifi.sh * --container fixture --adb-port 19104' {
                     $sim.Log.Add($Arguments[7])
                     if($sim.WifiExit -eq 99){throw [TimeoutException]::new()}
@@ -303,6 +318,20 @@ Network Requests:
     $sim.Log.Clear()
     $null=Invoke-NmdLifecycle Stop
     Assert-True ($sim.Log.Contains('--rollback') -and !$sim.Log.Contains('stop')) 'repeat Stop releases stale network state only'
+    # Verify optional virtual touch lifecycle hooks when touch_lifecycle.sh is present.
+    $null=[IO.Directory]::CreateDirectory($touchDir)
+    [IO.File]::WriteAllText($touchFile,'# placeholder')
+    $sim.Route=$wifiRoute
+    $sim.TouchExit=0
+    $sim.Log.Clear()
+    $summary=Invoke-NmdLifecycle Start 3>&1
+    Assert-True ($sim.Log.Contains('touch:--apply') -and $summary -contains 'Virtual touch: ready (fts_ts)') 'virtual touch brought up on Start'
+    $sim.Log.Clear()
+    $summary=Invoke-NmdLifecycle Status 3>&1
+    Assert-True ($sim.Log.Contains('touch:--status') -and $summary -contains 'Virtual touch: healthy (fts_ts)') 'virtual touch reported on Status'
+    $sim.Log.Clear()
+    $null=Invoke-NmdLifecycle Stop
+    Assert-True ($sim.Log.Contains('touch:--rollback') -and $sim.Log.Contains('--rollback')) 'virtual touch torn down on Stop'
     "lifecycle: $script:checks checks passed"
 } finally {
     foreach($key in $original.Keys){
@@ -310,10 +339,11 @@ Network Requests:
         else {[Environment]::SetEnvironmentVariable($key,$original[$key])}
     }
     foreach($file in 'config.local.ps1','Config.ps1','config.example.ps1','ReDroid.ps1','ReDroid-Close.ps1','selected.psd1',
-                    'nmdphone\config.psd1','external build\classes.dex','ReDroidWifi\staging\bringup_native_wifi.sh','route.awk','route.fixture'){
+                    'nmdphone\config.psd1','external build\classes.dex','ReDroidWifi\staging\bringup_native_wifi.sh',
+                    'ReDroidSurface\input\touch_lifecycle.sh','route.awk','route.fixture'){
         [IO.File]::Delete((Join-Path $fixture $file))
     }
-    foreach($folder in $build,$profileDir,$wifiDir,(Join-Path $fixture 'ReDroidWifi'),$fixture){
+    foreach($folder in $build,$profileDir,$wifiDir,(Join-Path $fixture 'ReDroidWifi'),$touchDir,(Join-Path $fixture 'ReDroidSurface'),$fixture){
         if([IO.Directory]::Exists($folder)){[IO.Directory]::Delete($folder)}
     }
 }

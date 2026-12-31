@@ -11,6 +11,7 @@ $data=$nmd.Data
 $dexFile=Join-Path $nmd.BuildDir 'classes.dex'
 $remoteDex='/data/local/tmp/MaoNodes.dex'
 $wifiScript=Join-Path $PSScriptRoot 'ReDroidWifi\staging\bringup_native_wifi.sh'
+$touchScript=Join-Path $PSScriptRoot 'ReDroidSurface\input\touch_lifecycle.sh'
 $coreQuery='getprop sys.boot_completed; service check package; service check activity; service check SurfaceFlinger'
 
 # Bound individual clients. Never kill a process tree or a shared ADB server.
@@ -112,6 +113,29 @@ function Invoke-NativeWifi([ValidateSet('--apply','--rollback','--status')][stri
         return
     }
     $timeout=if($Mode -eq '--apply'){180}else{45}
+    $null=Invoke-Client wsl.exe $arguments $timeout
+}
+function Invoke-VirtualTouch([ValidateSet('--apply','--rollback','--status')][string]$Mode){
+    if(!(Test-Path -LiteralPath $touchScript -PathType Leaf)){return}
+    $linuxPath=Invoke-Client wsl.exe ($wslArgs+@('wslpath','-a','-u',$touchScript))
+    if(!$linuxPath.StartsWith('/')){throw 'Cannot resolve virtual touch script inside WSL'}
+    $arguments=$wslArgs+@('bash',$linuxPath,$Mode,'--container',$name)
+    if($Mode -eq '--status'){
+        try {
+            $null=Invoke-Client wsl.exe $arguments 15
+            'Virtual touch: healthy (fts_ts)'
+        } catch [TimeoutException] {
+            'Virtual touch: health check timed out'
+        } catch {
+            switch($_.Exception.Data['ExitCode']){
+                1 {'Virtual touch: unhealthy'}
+                2 {'Virtual touch: inactive'}
+                default {'Virtual touch: health check failed'}
+            }
+        }
+        return
+    }
+    $timeout=if($Mode -eq '--apply'){45}else{20}
     $null=Invoke-Client wsl.exe $arguments $timeout
 }
 
@@ -227,15 +251,16 @@ function Start-NmdWatcher($ContainerId){
 function Wait-NmdDevice($ContainerId,[switch]$Boot){
     $timer=[Diagnostics.Stopwatch]::StartNew()
     $timeout=if($Boot){120}else{15}
-    $adbdKicked=$false
+    $lastAdbdKick=-10.0
     do {
         $marker=Invoke-Device 'shell','getprop','ro.boot.maord' -Probe
         if($marker -and $marker -cne $name){throw 'Unexpected Android device'}
         if(!$marker){
-            if($Boot -and !$adbdKicked -and $timer.Elapsed.TotalSeconds -ge 6){
+            $elapsed=$timer.Elapsed.TotalSeconds
+            if($Boot -and $elapsed -ge 6 -and ($elapsed - $lastAdbdKick) -ge 8){
                 Confirm-State $ContainerId running
                 $null=Invoke-Client wsl.exe ($wslArgs+@('docker','exec',$ContainerId,'start','adbd')) 8 -Probe
-                $adbdKicked=$true
+                $lastAdbdKick=$elapsed
             }
             $null=Invoke-Client $adb @('connect',$serial) -Probe
         } elseif(Test-NmdCore (Invoke-Device 'shell',$coreQuery -Probe)){return}
@@ -278,6 +303,7 @@ function Show-NmdStatus($Target,[switch]$Preflight){
         }
         if(Test-NmdCore (Invoke-Client wsl.exe ($exec+@('sh','-c',$coreQuery)) -Probe)){'1'}
         else {'Android booting or core services unavailable'}
+        Invoke-VirtualTouch '--status'
     }
     if($nmd.NativeWifi){
         Invoke-NativeWifi '--status'
@@ -299,6 +325,8 @@ function Stop-NmdTarget($Target){
         Confirm-State $Target.Id exited
     }
     # A previous Stop may have exited before it released its host session.
+    try {Invoke-VirtualTouch '--rollback'}
+    catch {Write-Warning "Virtual touch cleanup failed: $_"}
     try {Invoke-NativeWifi '--rollback'}
     finally {if($Target.State -eq 'running'){Disconnect-NmdDevice}}
 }
@@ -338,6 +366,11 @@ function Invoke-NmdLifecycle([ValidateSet('Start','Status','Preflight','Stop','D
     Wait-NmdDevice $target.Id -Boot
     Sync-NmdControl $target.Id $local $mounted $AllowDeploy
     'Android: core services ready, control DEX verified'
+    if(Test-Path -LiteralPath $touchScript -PathType Leaf){
+        Confirm-State $target.Id running
+        Invoke-VirtualTouch '--apply'
+        'Virtual touch: ready (fts_ts)'
+    }
     if($nmd.NativeWifi){
         Confirm-State $target.Id running
         Invoke-NativeWifi '--apply'
