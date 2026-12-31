@@ -1,0 +1,7 @@
+service vendor.keymint-soft /system/bin/android.hardware.security.keymint-service.soft
+    interface aidl android.hardware.security.keymint.IKeyMintDevice/default
+    interface aidl android.hardware.security.sharedsecret.ISharedSecret/default
+    interface aidl android.hardware.security.secureclock.ISecureClock/default
+    class early_hal
+    user system
+    group system drmrpc
