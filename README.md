@@ -10,11 +10,11 @@
 | --- | --- |
 | `ReDroid.ps1` / `ReDroid-*.ps1` / `MaoNodes*` | 生命周期启停、投屏、控件操作、读页、诊断与 DEX 构建 |
 | `ReDroidKernel/` | WSL2 6.18 容器命名空间视图隔离补丁、`memfd.patch` 与离线构建脚本 |
-| `ReDroidSurface/` | Android 16 现役底层源码：`route.c` + `bridge/`、`sensors/`、`health/`、`profile/` |
+| `ReDroidSurface/` | Android 16 现役底层源码：`route.c` + `bridge/`、`sensors/`、`health/`、`input/`、`keymint/`、`profile/` |
 | `ReDroidWifi/` + `ReDroid-Wifi.py` | 原生 Wi-Fi（`mac80211_hwsim` + `wpa_supplicant` + `hostapd`）编排与 G0→G5 门禁 |
 | `ReDroidAudit/` + `ReDroid-Audit.py` | M0 JSONL v1 只读基线差分与离线 tracefs 解析 |
 | `docs/` | 统一文档中心（部署、用法、Wi-Fi、架构、隐私发布、交接） |
-| `tests/` | 全套离线回归测试（`audit`/`kernel`/`lifecycle`/`profile`/`release`/`runtime`/`sensors`/`wifi`） |
+| `tests/` | 全套离线回归测试（`audit`/`input`/`kernel`/`keymint`/`lifecycle`/`profile`/`release`/`runtime`/`sensors`/`wifi`） |
 | `tools/audit.py` | 工作区、暂存区与 Git 历史隐私检查器（配合 `.githooks`） |
 
 ## 日常命令
@@ -41,7 +41,7 @@ try {
 | 结束全部受管应用（保留数据） | `.\ReDroid-Close.ps1` |
 | 离线生命周期测试 | `pwsh -NoProfile -File .\tests\lifecycle\Test-Lifecycle.ps1` |
 | 离线审计与 Wi-Fi 测试 | `python -B tests/audit/check.py` · `python -B tests/wifi/check.py` · `python -B tests/wifi/check_staging.py` |
-| 离线内核/HAL/兼容层测试 | `python -B tests/kernel/check.py` · `python -B tests/profile/check.py` · `python -B tests/runtime/check.py` · `python -B tests/sensors/check.py` |
+| 离线内核/输入/KeyMint/HAL/兼容层测试 | `python -B tests/kernel/check.py` · `python -B tests/input/check.py` · `python -B tests/keymint/check.py` · `python -B tests/profile/check.py` · `python -B tests/runtime/check.py` · `python -B tests/sensors/check.py` |
 | 发布前隐私检查与回归 | `python -B tools/audit.py` · `python -B -m unittest discover -s tests/release -v` |
 
 关闭投屏不会结束应用。手动操作期间暂停后台脚本，结束后再清场。请勿共享包含敏感信息的页面、控制台与日志。

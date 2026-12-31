@@ -1,6 +1,6 @@
 # nmdphone 项目交接文档
 
-> 最后更新：2026-12-28  
+> 最后更新：2026-12-30  
 > 适用对象：接手 `nmdphone` 开发、测试、排障或发布的开发者与 Agent。  
 > 说明：本文档为公开仓库交接手册，不含任何私人设备名、端口、宿主机路径、账号、手机号或凭证。本机私有运行参数保存在仓库外的 `$env:LOCALAPPDATA\nmdphone\config.psd1`（及可选本机 Git 忽略的 `AGENTS.md`）。
 
@@ -35,11 +35,13 @@ nmdphone/
 │   ├── route.c + bridge/         # NativeBridge 路由、16 KiB 页安全 GOT 补丁与 ARM64 兼容修复
 │   ├── sensors_mock.c + sensors/ # Sensors AIDL V3 HAL（96 字节 Event + 50Hz 微抖动）
 │   ├── health_mock.c + health/   # Health AIDL V4 HAL（真实电池周期状态 + VINTF 模板）
+│   ├── input/                    # 原生 /dev/uinput 多点电容触摸屏（fts_ts）守护进程与生命周期脚本
+│   ├── keymint/                  # 原生 AIDL KeyMint V4 HAL（含 SharedSecret/SecureClock）与本地 Keybox/DER 工具
 │   └── profile/                  # 6 分区 build.prop 归一化、审计与启动身份同步
 ├── ReDroidWifi/ + ReDroid-Wifi.py   # 原生 Wi-Fi 编排（staging/）与 G0→G5 状态机门禁
 ├── ReDroidAudit/ + ReDroid-Audit.py # M0 JSONL v1 只读基线采集、差分与 tracefs 解析
 ├── docs/                         # 6 份零重叠核心文档（见下表）
-├── tests/                        # 8 组离线回归测试（不启动真实业务容器）
+├── tests/                        # 10 组离线回归测试（不启动真实业务容器）
 ├── tools/audit.py                # 工作区 / 暂存区 / Git 历史隐私检查器
 └── .githooks/                    # pre-commit 与 pre-push 自动隐私门禁
 ```
@@ -59,7 +61,8 @@ nmdphone/
 ## 三、已落地并实测验证的能力基线
 
 1. **WSL2 6.18 LTS 容器隔离内核（`ReDroidKernel/`）**
-   - `maord-container-ns.patch` 仅对非初始 PID 命名空间且 `uid >= 10000` 的容器应用进程提供 8 处只读视图隔离（`uname`/GKI 版本、`cpuinfo`/`stat`/sysfs 8 核 ARMv8 统一视图、`maps`/`smaps`/`mounts`/`mountinfo` 容器与转译痕迹过滤），支持运行期 `/sys/module/kernel/parameters/maord_ns_view` 动态回滚。
+   - `maord-container-ns.patch` 仅对非初始 PID 命名空间且 `uid >= 10000` 的容器应用进程提供 10 处只读视图隔离（`uname`/GKI 版本、`cpuinfo`/`stat`/sysfs 8 核 ARMv8 统一视图、`maps`/`smaps` 容器/转译及匿名 `[anon:swiftshader_jit]`/`vulkan.pastel` VMA 过滤、`mounts`/`mountinfo`/`mountstats` 宿主机路径/Docker overlay/cgroup slice/`/dev/sdc` 归一化，以及 `/proc/net/{tcp,tcp6}` 隐藏 ADB 监听端口），支持运行期 `/sys/module/kernel/parameters/maord_ns_view` 动态回滚。
+   - 2026-12-30 已在 D 盘临时 ext4 环回镜像完成二期内核全量重编并冷启部署（零 C 盘增量），实机应用视角实测 `mountinfo`/`mounts`/`mountstats` 泄露 `0/0/0`、`/proc/net/{tcp,tcp6}` 端口 5555 泄露 `0/0`、`[anon:swiftshader_jit]` 过滤实测 `0/0`（宿主机与 root 视图均无损，动态开关回滚验证通过）。
    - `memfd.patch` 为匿名 `memfd` 提供只读 `ASHMEM_GET_SIZE` 兼容。
 2. **原生 Wi-Fi 链路（`ReDroidWifi/`）**
    - `mac80211_hwsim` 双无线电 + `hostapd` + `dnsmasq` + Android 16 x86_64 `wpa_supplicant`（G0→G5 闭环），无需旧版 `virt_wifi` 与框架魔改。
@@ -71,10 +74,19 @@ nmdphone/
    - UC U4 WebView 只读 `memfd` 探测兼容；
    - ARM64 Chromium `seccomp` 兼容；
    - 2026-12-28 新增 **ARM64 guest `fork()` 子进程专用 `fdsan` 修复**：在 `hook_libc_syscall` 中仅对无 `CLONE_VM` 的 `clone` 子进程（返回 `0`）执行 `android_fdsan_set_error_level(0)`，根除转译进程 `fork()` 后因旧 fd 标签触发的 `SIGABRT`，同时保留父进程完整 `fdsan` 检查。
-5. **Health AIDL V4 HAL 与 6 分区构建指纹（`ReDroidSurface/health/`、`profile/`）**
+5. **Health AIDL V4 HAL、构建指纹与输入/调试收敛（`ReDroidSurface/health/`、`profile/`、`input/`）**
    - 以原生 AIDL V4 服务替代静态冻结电量，消除异常状态字段；
    - 6 分区 `build.prop` 归一化校验与开机设备身份同步；
-   - 持久化 `debug.stagefright.ccodec=4` 避免 `scrcpy` 视频编码兼容性异常，并移除泄露的 `ro.berberis.version` 属性。
+   - 持久化 `debug.stagefright.ccodec=4` 避免 `scrcpy` 视频编码兼容性异常，并移除泄露的 `ro.berberis.version` 属性；
+   - 2026-12-30 落地 **`ReDroidSurface/input/` 原生 `/dev/uinput` 虚拟电容触摸屏（`fts_ts`）**：利用现役 WSL2 内核自带的 `evdev.ko` + `uinput.ko`（无需重编内核），以 `BUS_I2C` + `INPUT_PROP_DIRECT` + 多点触控 Type B 注册内置触摸屏，并通过 `/dev/.nmd_ts_tmp` → `chown 0:1004` → 硬链接进 `/dev/input/eventN` 消除 `EventHub` `inotify` 权限竞态；已集成到 `ReDroid.ps1` `Start`/`Status`/`Stop` 全生命周期并支持 Unix 域套接字 `TAP`/`SWIPE`/`DOWN`/`MOVE`/`UP` 硬件级触摸注入（`deviceId > 0`、`Sources: TOUCHSCREEN`、`IsExternal: false`）；
+   - 2026-12-30 落地 **`adb_enabled=0` + `persist.sys.usb.config=none` 持久化收敛**：配合 `init.usb*.rc` 保活补丁与 `ReDroid.ps1` `Wait-NmdDevice` 周期重拉 `start adbd`，冷重启后 `global adb_enabled=0`、`sys.usb.config=none`、`sys.usb.state=none` 全部持久化生效且 TCP ADB 控屏不受影响。
+6. **原生 AIDL KeyMint V4 HAL 与本地信任根（`ReDroidSurface/keymint/`）**
+   - 2026-12-30 新增零注入、无额外守护进程的纯原生 AIDL KeyMint V4 服务 `keymint_service.c`（以独立 `early_hal` 进程注册 `IKeyMintDevice/default` V4、`ISharedSecret/default` V1 与 `ISecureClock/default` V1），替代旧版 HIDL `keymaster@4.1` 软件兼容层。
+   - 在 HAL 进程内通过 Bionic PLT 透明提供三项能力（零改动 `keystore2` 进程、零修改 `persistent.sqlite`）：
+     1. 自动剥离旧 `libkm_compat.so` 密钥块 8 字节 `pKMblob\0` 前缀，历史系统/应用密钥 100% 无损兼容；
+     2. 从容器内私有目录 `/data/vendor/keymint/`（`0700 system:system`）加载由 `gen_self_keybox.py export-der` 导出的有效未过期 ECDSA（SEC1）+ RSA（PKCS#1）DER 证书链；
+     3. 加载 32 字节 Verified Boot 摘要与密钥，对外签发 `KeyMint 4.0`、`TRUSTED_ENVIRONMENT (TEE)`、`deviceLocked: true`、`verifiedBootState: Verified` 与硬件强制标签（`HW`）。
+   - `gen_self_keybox.py` 支持本地自签 10 年期 3 级 X.509 v3 Keybox XML 生成、离线验签与 `export-der` 导出（内置 Git 仓库写入防护），后续若持有真实 OEM Keybox 亦可直接 `export-der` 原地替换而无需改动 HAL 代码。
 
 ---
 
@@ -82,13 +94,19 @@ nmdphone/
 
 以下结论均经实机排查与日志验证，**接手后切勿重复走已被证伪的弯路**。
 
-### 1. 高风控购物应用的人机验证 / 滑块校验
-- **现状**：传感器 96 字节 ABI 失败、合成 Wi-Fi BSSID（`02:00:00:00:00:00`）、802.11g 模式以及风控子线程 `fork()` 后的 `fdsan SIGABRT` 均已修复落地；需要用户在投屏窗口中人工重测滑块验证以确认最新实机通过率（严禁使用脚本自动过验证码）。
-- **剩余已知次要特征**（若人工复测仍触发拦截，按此优先级继续排查）：
-  1. `scrcpy` 注入触摸事件的 `deviceId=-1`（可评估宿主机 `uinput` 虚拟触摸屏或直接在宿主机输入层注入）；
-  2. 运行期 `adb_enabled=1` 可见性收敛；
-  3. `/proc/<pid>/maps` 中残留的 `[anon:swiftshader_jit]` 软件渲染映射；
-  4. 缺少真实硬件级 Key Attestation 证书链（见下方路线图）。
+### 1. 高风控购物应用的人机验证 / 滑块校验与权威检测器基线（2026-12-30 阶段二验收后）
+- **实机权威检测器基线**：
+  - `ApplistDetector V2.4`：**8/8 全绿**（异常环境、PM 4 项、Libc/Syscall、Xposed、Magisk 均未发现）；
+  - `Ruru V1.1.1`：**12/12 全绿**（全项未发现，零退化）；
+  - `KeyAttestation v1.8.4`：**已全面升级为 `KeyMint 4.0` / `可信环境 (TEE)` / `引导加载程序已锁定`（`deviceLocked: true`、`verifiedBootState: Verified`、非零 32 字节 `verifiedBootKey` 与 `verifiedBootHash`、全部核心授权项 `HW`、10 年未过期 4 级有效证书链，彻底消除已过期的 AOSP 软件认证根指纹）**；仅因本地自签 CA 非 Google 硬件预置根证书而提示“未知根证书”（无 Google 硬件 Keybox 条件下的客观上限）；
+  - `NativeTest v30` 与 `NativeRootDetector v7.7.0`：两款纯 ARM64 强对抗检测器在 Berberis 下均于启动数秒内命中同一签名 `SIGSEGV (SEGV_ACCERR)`（经 `libc.so syscall` 转发），属转译层对抗边界现象。
+- **已排雷的 KeyMint 路线（不要走回头路）**：
+  - 实测验证 `TEESimulator` 的 `LSPlt` 在 Android 16 x86_64 `keystore2`（采用 `DT_ANDROID_RELA` 压缩重定位表与 `R_X86_64_GLOB_DAT`）上无法命中 `AIBinder_transact` GOT 槽位，且会引入额外 `app_process` 守护进程、`/data/adb/` 路径与本机管理端口；已彻底弃用并卸载，统一收敛为 `ReDroidSurface/keymint/` 纯原生 AIDL KeyMint V4 HAL 方案。
+- **已修复落地项**：二期内核隐身隔离（`bzImage-stealth` 重编部署，`mountinfo`/`tcp`/`tcp6`/`swiftshader_jit` 全部实测归零）、纯原生 AIDL KeyMint V4 HAL + 本地 10 年未过期证书链 + `Locked/Verified` 信任根、传感器 96 字节 ABI、真实 OUI MAC/BSSID + 802.11n WMM 原生 Wi-Fi、风控子线程 `fork()` `fdsan SIGABRT`、运行期 `adb_enabled=0` + `sys.usb.state=none` 持久化、以及原生 `/dev/uinput` 内置电容触摸屏（`fts_ts`，`deviceId > 0`）均已实机落地并经冷重启验证。待适时由用户在投屏窗口人工复测滑块验证（严禁脚本自动过验证码）。
+- **剩余可选演进项**（按需推进）：
+  1. **桌面交互输入桥接**：当前 `uinput` 守护进程已消除零触摸屏硬件异常并支持套接字注入，后续如需手动投屏拖拽也走 `deviceId > 0`，可将桌面端触控事件桥接至 `touch_uinput` 套接字；
+  2. **真实 Google 根证书替换入口**：若未来持有合法有效 OEM Keybox，可直接运行 `gen_self_keybox.py export-der` 替换 `/data/vendor/keymint/` 下的 DER 文件并冷重启即可生效；
+  3. **应用视角 ABI 收敛**：评估针对 `uid >= 10000` 隐藏 `Build.SUPPORTED_ABIS` 中的 `x86_64`。
 
 ### 2. 部分大型 ARM64 电商应用冷启动偶发段错误（`SIGSEGV`）
 - **现状**：`fork()` 子进程 `fdsan SIGABRT` 已彻底归零；冷启动直接进入主界面的成功率提升至约 4/6，进入主界面后长时间运行与登录状态稳定。剩余约 2/6 冷启动偶发发生在安全组件后台线程（`libsgmainso` `DaemonThread`）的 `SIGSEGV (SI_KERNEL)`，重开一次即可正常进入。
@@ -100,9 +118,8 @@ nmdphone/
 - **后续合理方向**：若确需根治剩余偶发崩溃，应从 Android 16 Berberis 信号分发/TLS 状态或应用自身反调试探针（特定 `syscall`/内存映射/信号处理链）的最小化抓痕切入，而不是继续盲试转译器开关。
 
 ### 3. 下一阶段演进优先级（详见 [系统架构与路线图](architecture.md)）
-1. **无 Root 方案的硬件信任根**：评估 `TEESimulator`（支持 Android 16 KeyMint 4.0 与 `MODULE_HASH`）配合离线预检通过的 `keybox.xml`（注意 `.xml` 文件严禁进入本仓库）；
-2. **输入与图形痕迹收敛**：`uinput` 虚拟触摸屏设备、`/proc/<pid>/maps` 过滤 `[anon:swiftshader_jit]`；
-3. **跨层属性与权威基线**：针对 `uid >= 10000` 应用进程收敛 `Build.SUPPORTED_ABIS`、补齐权威检测器（Momo / Hunter / NativeDetector / KeyAttestation）回归基线。
+1. **跨层属性与交互桥接**：针对 `uid >= 10000` 应用进程收敛 `Build.SUPPORTED_ABIS`、评估桌面投屏触控到 `touch_uinput` 套接字的桥接；
+2. **可选 Keybox 升级**：如后续获得有效 Google 硬件根 Keybox，直接通过 `gen_self_keybox.py export-der` 更新 `/data/vendor/keymint/` 并冷启即可无缝升级。
 
 ---
 
@@ -134,12 +151,14 @@ python -B tools/audit.py
 # 2. 发布门禁与 Git 钩子离线回归
 python -B -m unittest discover -s tests/release -v
 
-# 3. 生命周期、只读审计、原生 Wi-Fi、内核补丁、构建指纹离线测试
+# 3. 生命周期、只读审计、原生 Wi-Fi、内核补丁、虚拟触摸、KeyMint、构建指纹离线测试
 pwsh -NoProfile -File .\tests\lifecycle\Test-Lifecycle.ps1
 python -B tests/audit/check.py
 python -B tests/wifi/check.py
 python -B tests/wifi/check_staging.py
 python -B tests/kernel/check.py
+python -B tests/input/check.py
+python -B tests/keymint/check.py
 python -B tests/profile/check.py
 
 # 4. Android 16 C/Python 运行时与 96 字节 Sensors ABI 离线测试（在 WSL Ubuntu 执行）

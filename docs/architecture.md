@@ -15,6 +15,8 @@ Windows 宿主机 (PowerShell 7 + ADB + scrcpy + 私有配置 %LOCALAPPDATA%\nmd
               ├── route.c + bridge/   : NativeBridge 路由与 ARM64 兼容补丁 (16 KiB 页安全)
               ├── sensors_mock.c + sensors/ : Sensors AIDL V3 HAL (96 字节 Event + 50Hz 微抖动 FMQ)
               ├── health_mock.c + health/   : Health AIDL V4 HAL (真实周期状态，无 UPDATES STOPPED)
+              ├── input/                    : /dev/uinput 内置多点电容触摸屏 (fts_ts) 与生命周期脚本
+              ├── keymint/                  : 原生 AIDL KeyMint V4 HAL (SharedSecret/SecureClock + 本地证书链)
               └── profile/                  : 6 分区 build.prop 归一化与启动身份对齐
 ```
 
@@ -23,13 +25,15 @@ Windows 宿主机 (PowerShell 7 + ADB + scrcpy + 私有配置 %LOCALAPPDATA%\nmd
 ## 二、已落地核心模块
 
 ### 1. WSL2 内核补丁（`ReDroidKernel/`）
-- **`maord-container-ns.patch`**：仅对非初始 PID 命名空间且 `uid >= 10000` 的容器应用进程生效（宿主机与系统服务无感），提供 8 处只读视图隔离：
+- **`maord-container-ns.patch`**：仅对非初始 PID 命名空间且 `uid >= 10000` 的容器应用进程生效（宿主机与系统服务无感），提供 10 处只读视图隔离：
   - `newuname`、`/proc/version`、`/proc/cmdline` 对齐 Android 16 GKI 视图；
   - `/proc/cpuinfo`、`/proc/stat`、`/sys/devices/system/cpu/{online,possible,present}` 统一暴露 8 核（`0-7`）ARMv8 视图，同时覆盖 ARM64 转译进程与原生 x86_64 WebView；
-  - `/proc/self/maps`、`smaps`、`mounts`、`mountinfo` 过滤 `containerd`、`libndk_translation`、`libberberis`、`redroid` 等容器与转译痕迹；
+  - `/proc/self/maps`、`smaps` 过滤 `containerd`、`libndk_translation`、`libberberis`、`redroid`、`vulkan.pastel` 及匿名 `[anon:swiftshader_jit]` 等容器、软件渲染与转译痕迹；
+  - `/proc/self/{mountinfo,mounts,mountstats}` 跳过 `/var/lib/docker/*` 与 `/.empty` 并对宿主机 bind-mount 根路径、`/system.slice/docker-*.scope`、`overlay` 根与 `/dev/sdc` 进行统一归一化；
+  - `/proc/net/{tcp,tcp6}` 对容器应用进程隐藏本机 ADB 监听端口（5555）；
   - 支持运行时开关回滚：`echo 0 > /sys/module/kernel/parameters/maord_ns_view` 或启动参数 `maord_ns_view=0`。
 - **`memfd.patch`**：为 Linux `mm/shmem.c` 匿名 `memfd` 补充只读 `ASHMEM_GET_SIZE` ioctl 兼容。
-- 详细构建与离线校验见 [ReDroidKernel/README.md](../ReDroidKernel/README.md) 与 `tests/kernel/check.py`。
+- 详细构建与离线校验见 [ReDroidKernel/README.md](../ReDroidKernel/README.md) 与 `tests/kernel/check.py`（5 项校验含 24 条 C 过滤断言）。
 
 ### 2. 原生 Wi-Fi 子系统（`ReDroidWifi/`）
 - 使用 `mac80211_hwsim` 动态双无线电（宿主机 `g1ap0` 跑 `hostapd` + `dnsmasq`，容器 `wlan0` 跑 `wificond` + AOSP 16 x86_64 `wpa_supplicant`），彻底取代旧 `virt_wifi` 与 `framework-connectivity.jar` 补丁。
@@ -54,19 +58,27 @@ Windows 宿主机 (PowerShell 7 + ADB + scrcpy + 私有配置 %LOCALAPPDATA%\nmd
 - VINTF 清单模板位于 `ReDroidSurface/health/android.hardware.health-service.mock.xml.template`（部署时按目标路径去掉 `.template` 后缀），配套 `android.hardware.health-service.mock.rc`。
 - 离线验证：`tests/runtime/check.py`。
 
-### 6. 构建指纹归一化（`ReDroidSurface/profile/`）
+### 6. 构建指纹归一化与调试可见性收敛（`ReDroidSurface/profile/`）
 - `normalize.py` 与 `audit.py` 统一校验与对齐 6 分区 `build.prop`（`system` / `system_ext` / `product` / `vendor` / `odm` / `vendor_dlkm`），消除跨分区 `fingerprint`、`incremental`、`security_patch` 与 `release-keys` 漂移；`boot_identity_sync.sh` 负责开机同步 `Settings.Global.device_name` 与安全启动属性。
+- `persist.sys.usb.config=none` + `Settings.Global.adb_enabled=0` 持久化收敛，配合 `init.usb*.rc` 保活补丁与 `ReDroid.ps1` 开机重拉 `start adbd`，对应用隐藏 USB 调试状态而不中断 TCP ADB 管理链路。
 - 离线验证：`tests/profile/check.py`（9 项）与 `tests/runtime/test_profile.py`（12 项）。
+
+### 7. 原生 `/dev/uinput` 虚拟电容触摸屏（`ReDroidSurface/input/`）
+- `touch_uinput.c` 通过 WSL2 内核自带的 `evdev.ko` 与 `uinput.ko` 注册内置 I2C 多点触控 Type B 触摸屏（`fts_ts`、`INPUT_PROP_DIRECT`、自动匹配 `wm size`），提供 root 独占 Unix 域套接字用于硬件级 `TAP`/`SWIPE`/`DOWN`/`MOVE`/`UP` 注入（`deviceId > 0`、`Sources: TOUCHSCREEN`、`IsExternal: false`）。
+- `touch_lifecycle.sh` 通过先建临时节点 `0660` + `chown 0:1004` 再硬链接进 `/dev/input/eventN` 彻底规避 `EventHub` `inotify` 权限竞态，已集成至 `ReDroid.ps1` `Start`/`Status`/`Stop` 生命周期。
+- 离线验证：`tests/input/check.py`（4 组 C/Shell 校验）。
+
+### 8. 原生 AIDL KeyMint V4 HAL 与本地信任根（`ReDroidSurface/keymint/`）
+- `keymint_service.c` 以独立 `early_hal` 进程桥接 AOSP `/system/lib64/libkeymint.so`，向 `servicemanager` 注册远端 AIDL `IKeyMintDevice/default`（V4、`TRUSTED_ENVIRONMENT`）、`ISharedSecret/default`（V1）与 `ISecureClock/default`（V1），彻底取代旧 HIDL `keymaster@4.1` 软件兼容层，且零注入、无 `ptrace`、无额外守护进程。
+- 进程内通过标准 Bionic PLT 透明兼容历史 `km_compat` `pKMblob\0` 前缀密钥块（零改动 `persistent.sqlite`），并从 `/data/vendor/keymint/`（`0700 system:system`）加载由 `gen_self_keybox.py export-der` 导出的有效未过期 ECDSA（SEC1）+ RSA（PKCS#1）DER 证书链与 32 字节 Verified Boot 摘要（签发 `deviceLocked: true`、`verifiedBootState: Verified`、`HW` 授权列表）。
+- VINTF 清单模板为 `android.hardware.security.keymint-service.soft.xml.template`，配套 `android.hardware.security.keymint-service.soft.rc`。
+- 离线验证：`tests/keymint/check.py`（4 组测试：仓库防写守卫、生成/验签/`export-der` 闭环、`keymint_service.c` 严格 `-Werror` 编译检查、`.rc` 与 `.xml.template` 结构校验）。
 
 ## 三、后续演进路线与物理止损边界
 
 ### 仍待评估/推进的高级能力
-1. **硬件信任根（Key Attestation）**：接入独立无 Root 依赖的 `TEESimulator`（支持 Android 16 KeyMint 4.0 + `MODULE_HASH`）配合离线预检通过的有效 `keybox.xml`，签发与 6 分区指纹一致的证书链。
-2. **输入与图形痕迹收敛**：
-   - `scrcpy` 虚拟注入触摸的 `deviceId=-1` 特征（可评估宿主机 `uinput` 虚拟触摸屏设备）；
-   - 运行时 `adb_enabled=1` 可见性收敛；
-   - Mesa SwiftShader 在 `/proc/<pid>/maps` 中残留的 `[anon:swiftshader_jit]` 映射进一步在内核 `task_mmu.c` 中评估过滤。
-3. **跨层一致性补强**：`Build.SUPPORTED_ABIS` 针对应用进程（`uid >= 10000`）隐藏 `x86_64`、周边 Wi-Fi 扫描列表丰富度、基带与 `MediaCodecList` 语义核查、权威检测器（Momo / Hunter / NativeDetector / KeyAttestation）基准验证。
+1. **跨层一致性与交互桥接**：`Build.SUPPORTED_ABIS` 针对应用进程（`uid >= 10000`）隐藏 `x86_64`、桌面投屏触控到 `touch_uinput` 套接字的桥接、周边 Wi-Fi 扫描列表丰富度、基带与 `MediaCodecList` 语义核查。
+2. **可选 Keybox 无缝替换**：当前本地自签 10 年期 3 级 CA 已解决证书过期、解锁态与 `SOFTWARE` 级暴露；如后续具备合法 Google 根 Keybox，可直接通过 `gen_self_keybox.py export-der` 导出至 `/data/vendor/keymint/` 并冷启生效。
 
 ### 客观架构止损线
 - **硬件/指令层上限**：原生 x86_64 进程 `CPUID`、二进制转译微架构时序特征、无实体摄像头的活体刷脸、真 5G 基带信令、Widevine L1 硬件 CDM。
